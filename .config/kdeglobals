@@ -134,10 +134,11 @@ ForegroundVisited=155,89,182
 
 [General]
 ColorSchemeHash=27363f5706202c1c8261fbda7381ddaab8ad48f3
+TerminalApplication=alacritty
+TerminalService=Alacritty.desktop
 
 [KDE]
-AnimationDurationFactor=0
-LookAndFeelPackage=org.fedoraproject.fedoradark.desktop
+LookAndFeelPackage=org.kde.breezedark.desktop
 contrast=4
 frameContrast=0.2
 
@@ -151,7 +152,7 @@ Show Inline Previews=true
 Show Preview=false
 Show Speedbar=true
 Show hidden files=false
-Sort by=Name
+Sort by=Date
 Sort directories first=true
 Sort hidden files last=false
 Sort reversed=false

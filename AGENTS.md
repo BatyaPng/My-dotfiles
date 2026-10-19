@@ -12,7 +12,7 @@ host identifiers and generated state out of shared configs. Test a fresh install
 and a second run in an isolated home.
 
 Main is shared by Linux Mint (work-pc) and Fedora (pc and laptop).
-Keep bare `stow .` desktop-neutral on main. Both laptop and work-pc use KDE
+Keep bare `stow .` desktop-neutral on main. All three device branches use KDE
 Plasma on Wayland. Select desktop settings independently of the OS. On work-pc
 preserve the local keyboard shortcuts, panel layout and custom tool paths.
 Use APT and distro Spectacle on Mint. The custom build targets Spectacle

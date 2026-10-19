@@ -23,7 +23,7 @@ git switch pc && git rebase main
 GNU Stow owns the files. Run `stow .` from `~/.dotfiles` to link the checked
 out branch. Shared links include Bash, tmux, Neovim, VS Code and Obsidian.
 On main, Stow excludes Plasma settings, Spectacle and desktop-specific units.
-The laptop, pc and work-pc branches enable their own Plasma settings. Keep machine-specific files on the corresponding device branch.
+The pc, laptop and work-pc branches each enable their own Plasma settings.
 
 Setup reads the OS from /etc/os-release. Linux Mint uses apt-get. The
 work-pc branch includes Plasma Wayland and distro Spectacle. It leaves
@@ -34,10 +34,10 @@ use `./setup --dry-run` to inspect the plan. The installer needs Python 3.10+
 and Git. Older Mint releases can still run `stow .` with a compatible Stow.
 
 For a new Fedora KDE account, use one command.
-Replace `laptop` with `main` for the shared setup.
+Replace `pc` with `main` for the shared setup.
 
 ```sh
-git clone -b laptop git@github.com:BatyaPng/My-dotfiles.git ~/.dotfiles && ~/.dotfiles/setup --full
+git clone -b pc git@github.com:BatyaPng/My-dotfiles.git ~/.dotfiles && ~/.dotfiles/setup --full
 ```
 
 For an existing checkout run `~/.dotfiles/setup`. It compares the current
@@ -204,9 +204,11 @@ systemctl --user enable --now kanata
 
 ## KDE Plasma and Spectacle on Fedora 44
 
-On the KDE device branch Stow links settings for RU/US layouts, US English locale, the Fedora
-Dark theme and disabled animations. Meta+Space switches layouts.
-Meta+Shift+S starts rectangular capture. The custom build is optional.
+The pc branch keeps Breeze Dark, Alacritty, English menus, Russian regional
+formats and a 44 px panel. Stow also links the G304 pointer settings and
+the AC power profile, which disables idle dimming, screen off and suspend.
+Meta+Space switches between Russian and English. Meta+Shift+S captures a
+region, Meta+Shift+A captures the full screen and Print opens Spectacle.
 
 ```sh
 spectacle-warm check
@@ -225,6 +227,8 @@ on-demand activation. The local binary does not track RPM updates.
 Restore before upgrading Spectacle and review the patch for the new version.
 
 ## Clipboard bridge (Wayland machines)
+
+On the pc branch, setup leaves the bridge off unless you enable it manually.
 
 KWin syncs the X11 and Wayland clipboards only while an X11 window has focus,
 so copies to and from `ssh -Y` sessions (and background X11 apps) get lost.
