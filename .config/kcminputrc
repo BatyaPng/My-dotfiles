@@ -1,0 +1,7 @@
+[Libinput][1133][16500][Logitech G304]
+PointerAcceleration=-0.650
+PointerAccelerationProfile=1
+
+[Mouse]
+X11LibInputXAccelProfileFlat=true
+XLbInptPointerAcceleration=-0.6
