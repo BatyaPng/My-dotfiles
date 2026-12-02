@@ -3,5 +3,6 @@
   "theme": "obsidian",
   "enabledCssSnippets": [
     "line-height"
-  ]
+  ],
+  "showRibbon": true
 }
