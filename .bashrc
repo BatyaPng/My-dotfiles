@@ -3,6 +3,12 @@ if [ -r '/home/baikal.int/o.berezin/.config/opencode/env.sh' ]; then
     . '/home/baikal.int/o.berezin/.config/opencode/env.sh'
 fi
 # <<< Baikal OpenCode PATH <<<
+# opencode (before the interactivity guard so login shells get it too)
+case ":${PATH-}:" in
+  *":$HOME/.opencode/bin:"*) ;;
+  *) PATH="$HOME/.opencode/bin:$PATH" ;;
+esac
+export PATH
 # ~/.bashrc: executed by bash(1) for non-login shells.
 # see /usr/share/doc/bash/examples/startup-files (in the package bash-doc)
 # for examples
@@ -161,7 +167,11 @@ alias l='lazygit'
 # obsidian (flatpak); no GPU so it works over ssh X forwarding
 alias obsidian='flatpak run md.obsidian.Obsidian --disable-gpu >/dev/null 2>&1 &'
 
-export PATH="$HOME/.local/bin:$PATH"
+case ":${PATH-}:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) PATH="$HOME/.local/bin:$PATH" ;;
+esac
+export PATH
 # nvim (the work PC has it in ~/Tools/Nvim)
 [ -d "$HOME/Tools/Nvim/bin" ] && export PATH="$PATH:$HOME/Tools/Nvim/bin"
 export EDITOR="nvim"
@@ -219,15 +229,15 @@ code() {
 }
 
 # Run agents in Docker when this launcher is installed.
-if [ -x ~/.local/bin/agent-proxied ]; then
-    alias claude='agent-proxied claude'
-    alias codex='agent-proxied codex'
-fi
+#if [ -x ~/.local/bin/agent-proxied ]; then
+    #alias claude='agent-proxied claude'
+    #alias codex='agent-proxied codex'
+#fi
 
 # rc dashboard (~/Work/run_compare): restart serve.py on 127.0.0.1:8765 and wait until it answers
 rc-serve() {
   pkill -f 'serve.py --port 8765' && sleep 1
-  (cd ~/Work/run_compare && nohup python3 ./serve.py --port 8765 > /tmp/serve8765.log 2>&1 &)
+  (cd $HOME/Work/run_compare && nohup python3 ./serve.py --port 8765 > /tmp/serve8765.log 2>&1 &)
   for _ in $(seq 30); do
     curl -s --noproxy '*' -o /dev/null -m 2 http://127.0.0.1:8765/ && { echo "rc dashboard up: http://127.0.0.1:8765/"; return 0; }
     sleep 1
@@ -246,4 +256,12 @@ fi
 
 
 # Added by Antigravity CLI installer
-export PATH="/home/baikal.int/o.berezin/.local/bin:$PATH"
+case ":${PATH-}:" in
+  *":/home/baikal.int/o.berezin/.local/bin:"*) ;;
+  *) PATH="/home/baikal.int/o.berezin/.local/bin:$PATH" ;;
+esac
+export PATH
+
+
+# rc and davsh target the alma38 container (alma38 migration S5)
+export DAVSH_TARGET=alma38
