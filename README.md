@@ -34,6 +34,17 @@ Some programs (Plasma, Spectacle) save their config by replacing the file,
 which turns the symlink into a regular file. Check with `stow -n -v .` and
 copy changes back into the repo by hand.
 
+## Codex status bar
+
+`.local/lib/codex-status` draws the model and the 5h / 7d limits in an extra
+tmux row while a `codex` pane is active. Turn off Codex's own line in
+`~/.codex/config.toml`:
+
+```toml
+[tui]
+status_line = []
+```
+
 ## System setup (Fedora)
 
 Things outside `$HOME` that stow can't handle.
