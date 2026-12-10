@@ -60,3 +60,11 @@ bindings = [
     { key = "F11", action = "ToggleFullscreen" },
     { key = "T", mods = "Control", action = "SpawnNewInstance" }
 ]
+
+[[hints.enabled]]
+regex = "(ipfs:|ipns:|magnet:|mailto:|gemini://|gopher://|https://|http://|news:|file:|git://|ssh:|ftp://)[^\u0000-\u001F\u007F-\u009F<>\"\\s{-}\\^⟨⟩`]+"
+hyperlinks = true
+post_processing = true
+action = "Copy"
+binding = { key = "O", mods = "Control|Shift" }
+mouse = { enabled = true, mods = "Control" }
