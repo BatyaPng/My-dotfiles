@@ -74,7 +74,10 @@ def render(state):
         if limits.get(key):
             children.append(span("  ╱  ", SEP))
             children += meter(label, limits[key], now)
-    return {"type": "text", "props": {"preserveWhitespace": True}, "children": children}
+    line = {"type": "text", "props": {"preserveWhitespace": True}, "children": children}
+    # Blank row above, like the gap under Claude Code's input box
+    blank = {"type": "text", "props": {"preserveWhitespace": True}, "children": [" "]}
+    return {"type": "col", "props": {"gap": 0}, "children": [blank, line]}
 
 
 def respond(method, params):
