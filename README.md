@@ -34,16 +34,18 @@ Some programs (Plasma, Spectacle) save their config by replacing the file,
 which turns the symlink into a regular file. Check with `stow -n -v .` and
 copy changes back into the repo by hand.
 
-## Codex status bar
+## Codex status line
 
-`.local/lib/codex-status` draws the model and the 5h / 7d limits in an extra
-tmux row while a `codex` pane is active. Turn off Codex's own line in
-`~/.codex/config.toml`:
+`.local/lib/codex-status/statusline.py` is a Codex status line provider: model
+and 5h / 7d limits with bars, drawn in Codex's own footer like Claude's line.
 
-```toml
-[tui]
-status_line = []
+```sh
+codex mcp add codex-status -- python3 -u ~/.local/lib/codex-status/statusline.py
+codex features enable tui_extensions_statusline
 ```
+
+Then restart Codex, open `/statusline`, choose **Choose a status line
+provider** and pick **Model and limits**.
 
 ## System setup (Fedora)
 
