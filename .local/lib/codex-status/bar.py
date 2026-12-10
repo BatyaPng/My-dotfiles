@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Codex status bar for tmux: model, 5h and 7d limits, like Claude's status line.
 
-Usage: bar.py PANE_CWD
+Usage: bar.py PANE_CWD [PANE_LEFT]
+
+PANE_LEFT indents the bar so it starts under the Codex pane in a split.
 """
 import datetime
 import json
@@ -97,6 +99,7 @@ def meter(label, window, now):
 def main():
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
+    left = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     try:
         here, latest = threads(home, cwd)
     except sqlite3.Error:
@@ -114,7 +117,7 @@ def main():
     for key, label in (("primary", "5h"), ("secondary", "7d")):
         if limits.get(key):
             parts.append(meter(label, limits[key], now))
-    print(f"   #[fg={SEP}]╱  ".join(parts))
+    print(" " * left + f"   #[fg={SEP}]╱  ".join(parts))
 
 
 if __name__ == "__main__":
