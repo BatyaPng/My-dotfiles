@@ -249,3 +249,28 @@ rc-serve() {
 
 # Apply the saved state whenever a new terminal opens
 [ -f "$PROXY_STATE_FILE" ] && _proxy_set
+
+# Remember the forwarded X display of the latest `ssh -Y` login for ~/.local/bin/xclip
+if [[ -n $SSH_CONNECTION && $DISPLAY == localhost:* && -z $TMUX ]]; then
+    mkdir -p ~/.cache && printf "%s\n" "$DISPLAY" > ~/.cache/ssh-display
+    [[ -x ~/.local/bin/x11-unix-relay ]] && command -v socat >/dev/null &&
+        setsid -f ~/.local/bin/x11-unix-relay "$DISPLAY" $$ >/dev/null 2>&1 </dev/null
+fi
+
+_xdisp_alive() { timeout 4 xprop -display "$1" -root -len 0 RESOURCE_MANAGER >/dev/null 2>&1; }
+if [[ -n $SSH_CONNECTION && -n $DISPLAY ]] && ! _xdisp_alive "$DISPLAY"; then
+    _xdisp_d=$(cat ~/.cache/ssh-display 2>/dev/null)
+    _xdisp_n=${_xdisp_d#localhost:}; _xdisp_n=${_xdisp_n%%.*}
+    if [[ $_xdisp_n =~ ^[0-9]+$ && -S /tmp/.X11-unix/X$((_xdisp_n + 100)) ]] && _xdisp_alive ":$((_xdisp_n + 100))"; then
+        DISPLAY=":$((_xdisp_n + 100))"
+    elif [[ -n $_xdisp_d && $_xdisp_d != "$DISPLAY" ]] && _xdisp_alive "$_xdisp_d"; then
+        DISPLAY="$_xdisp_d"
+    else
+        for _xdisp_c in :1 :0; do
+            _xdisp_alive "$_xdisp_c" && { DISPLAY="$_xdisp_c"; break; }
+        done
+    fi
+    export DISPLAY
+    unset _xdisp_d _xdisp_n _xdisp_c
+fi
+unset -f _xdisp_alive

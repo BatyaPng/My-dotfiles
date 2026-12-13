@@ -258,6 +258,17 @@ The picker starts the service when activating a profile. Use
 Normal launches run only local preflight checks. Set `PROXY_PORT` to use
 another local proxy for a legacy launch or a diagnostic report.
 
+## Clipboard on the SSH host
+
+For incoming `ssh -Y` sessions, Bash saves the latest forwarded display in
+`~/.cache/ssh-display`. The `xclip` wrapper uses it in SSH sessions, including
+tmux panes that still have an old display. Neovim and `clip` also copy via OSC 52.
+Local Wayland sessions keep their native clipboard.
+
+Install `xclip`, `xprop`, `xauth` and `socat` on the host. The
+`x11-unix-relay` helper exposes the forwarded display as a local Unix socket
+so applications in network namespaces can access the client's X server.
+
 ## Obsidian
 
 `Obsidian/.obsidian` is the config of the vault `~/Obsidian`. Unlike the
