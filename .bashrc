@@ -229,10 +229,9 @@ code() {
   command code "$@"
 }
 
-# Run agents in Docker when this launcher is installed.
+# Run Claude in Docker when this launcher is installed.
 if [ -x ~/.local/bin/agent-proxied ]; then
     alias claude='agent-proxied claude'
-    alias codex='agent-proxied codex'
 fi
 
 # rc dashboard (~/Work/run_compare): restart serve.py on 127.0.0.1:8765 and wait until it answers

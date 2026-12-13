@@ -292,7 +292,7 @@ agent-proxied --tui
 
 Clone and push from your host terminal using your existing Git credentials.
 For an existing checkout, start at the `cd` step. Open a new interactive Bash
-shell for the `codex` and `claude` aliases, or call `agent-proxied codex`
+shell for the `claude` alias. On laptop, `codex` runs locally. For Docker, call `agent-proxied codex`
 directly. Replace the example repository URL and feature branch name.
 
 ```sh
