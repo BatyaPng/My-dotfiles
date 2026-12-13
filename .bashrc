@@ -1,3 +1,9 @@
+# opencode (before the interactivity guard so login shells get it too)
+case ":${PATH-}:" in
+  *":$HOME/.opencode/bin:"*) ;;
+  *) PATH="$HOME/.opencode/bin:$PATH" ;;
+esac
+export PATH
 # ~/.bashrc: executed by bash(1) for non-login shells.
 # see /usr/share/doc/bash/examples/startup-files (in the package bash-doc)
 # for examples
@@ -144,8 +150,10 @@ function y() {
 }
 
 # quartus
-export QSYS_ROOTDIR="$HOME/Tools/Quartus/23.1std/quartus/bin"
-export PATH="$PATH:$QSYS_ROOTDIR"
+if [ -d "$HOME/Tools/Quartus/23.1std/quartus/bin" ]; then
+    export QSYS_ROOTDIR="$HOME/Tools/Quartus/23.1std/quartus/bin"
+    export PATH="$PATH:$QSYS_ROOTDIR"
+fi
 
 # git
 alias g='git'
@@ -160,7 +168,11 @@ alias l='lazygit'
 # obsidian (flatpak); no GPU so it works over ssh X forwarding
 alias obsidian='flatpak run md.obsidian.Obsidian --disable-gpu >/dev/null 2>&1 &'
 
-export PATH="$HOME/.local/bin:$PATH"
+case ":${PATH-}:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) PATH="$HOME/.local/bin:$PATH" ;;
+esac
+export PATH
 # nvim (the work PC has it in ~/Tools/Nvim)
 [ -d "$HOME/Tools/Nvim/bin" ] && export PATH="$PATH:$HOME/Tools/Nvim/bin"
 export EDITOR="nvim"
