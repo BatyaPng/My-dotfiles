@@ -1,0 +1,16 @@
+sandbox_mode = "danger-full-access"
+approval_policy = "never"
+
+[tui]
+# The built-in line is replaced by the codex-status provider below
+status_line = []
+status_line_provider = { server = "codex-status", tool = "statusline" }
+status_line_use_colors = true
+
+[features]
+tui_extensions_statusline = true
+
+# Status line like Claude's: model, 5h and 7d limits (.local/lib/codex-status)
+[mcp_servers.codex-status]
+command = "sh"
+args = ["-c", "exec python3 -u \"$HOME/.local/lib/codex-status/statusline.py\""]
