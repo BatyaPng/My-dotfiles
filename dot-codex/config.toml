@@ -1,11 +1,14 @@
 sandbox_mode = "danger-full-access"
 approval_policy = "never"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
 
 [tui]
 # The built-in line is replaced by the codex-status provider below
 status_line = []
 status_line_provider = { server = "codex-status", tool = "statusline" }
 status_line_use_colors = true
+sidebar_width_percent = 55
 
 [features]
 tui_extensions_statusline = true
@@ -14,3 +17,6 @@ tui_extensions_statusline = true
 [mcp_servers.codex-status]
 command = "sh"
 args = ["-c", "exec python3 -u \"$HOME/.local/lib/codex-status/statusline.py\""]
+
+[notice]
+hide_rate_limit_model_nudge = true
