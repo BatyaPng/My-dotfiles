@@ -1,14 +1,14 @@
 # dotfiles
 
 Configs for [GNU Stow](https://www.gnu.org/software/stow/). The repo mirrors
-`$HOME`, so `stow .` symlinks every file into place.
+`$HOME`, so `stow .` links the files selected by the branch.
 
 | Branch    | Device                                     |
 |-----------|--------------------------------------------|
 | `main`    | Device-independent configs                 |
 | `pc`      | Home PC (NVIDIA RTX 2080 Ti, Fedora KDE)   |
 | `laptop`  | ThinkPad E16 Gen 2 (Fedora KDE)            |
-| `work-pc` | Work machine                               |
+| `work-pc` | Work machine (Linux Mint)                  |
 
 Device branches are `main` plus a few commits with that device's
 differences. Shared changes go to `main`, then each device branch is
@@ -21,10 +21,16 @@ git switch pc && git rebase main
 ## Install
 
 GNU Stow owns the files. Run `stow .` from `~/.dotfiles` to link the checked
-out branch, including KDE, Bash, tmux, Neovim, VS Code, Obsidian and user
-units. Keep machine-specific files on the corresponding device branch.
+out branch. Shared links include Bash, tmux, Neovim, VS Code and Obsidian.
+On main, Stow excludes Plasma settings, Spectacle and desktop-specific units.
+The laptop branch enables them. Keep machine-specific files on the corresponding device branch.
 
-For a new Fedora KDE account with Git and Python 3, use one command.
+Setup reads the OS from /etc/os-release. Linux Mint uses apt-get and skips
+Plasma, DNF, RPM, Docker setup and automatic input group changes. On Mint,
+use `./setup --dry-run` to inspect the plan. The installer needs Python 3.10+
+and Git. Older Mint releases can still run `stow .` with a compatible Stow.
+
+For a new Fedora KDE account, use one command.
 Replace `laptop` with `main` for the shared setup.
 
 ```sh
@@ -42,8 +48,8 @@ Codex setting below. Sign out and back in for input groups and Plasma.
 |---|---|
 | `stow .` | Link files only, with normal Stow conflict handling |
 | `./setup --links-only` | Back up conflicting files, then run Stow |
-| `./setup` | Stow, Fedora packages, VS Code and extensions, Flatpaks, Neovim plugins, clipboard and Bluetooth services, compatible Spectacle build |
-| `./setup --full` | Also install Kanata with input device access and rootless Docker |
+| `./setup` | Stow, distribution packages, VS Code extensions when available and Flatpaks. Fedora adds Neovim plugins, and the Plasma checkout adds desktop services and the compatible Spectacle build |
+| `./setup --full` | On Fedora, also install Kanata with input device access and rootless Docker |
 | `./setup --kanata` or `./setup --docker` | Add just one optional component |
 | `./setup --stock-spectacle` | Skip building Spectacle |
 
@@ -142,7 +148,7 @@ systemctl --user enable --now kanata
 
 ## KDE Plasma and Spectacle on Fedora 44
 
-Stow links KDE settings for RU/US layouts, US English locale, the Fedora
+On the KDE device branch Stow links settings for RU/US layouts, US English locale, the Fedora
 Dark theme, disabled animations and the panel. Meta+Space switches layouts.
 Meta+Shift+S starts rectangular capture. The custom build is optional.
 

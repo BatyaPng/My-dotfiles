@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Deploy this checkout to a Fedora KDE account. Run as the desktop user."""
+"""Deploy this checkout to Fedora or Linux Mint. Run as the desktop user."""
 import argparse
 import getpass
 import hashlib
 import os
+import platform
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -16,10 +18,23 @@ HOME = Path.home()
 ROOT = Path(__file__).resolve().parent
 BIN = HOME / ".local/bin"
 STATE = HOME / ".local/state/dotfiles"
-PACKAGES = """git stow curl tar xz unzip jq gcc make python3-pillow python3-tkinter
-neovim tmux ripgrep fd-find fzf lazygit wl-clipboard xclip xprop xorg-x11-xauth
-socat libnotify ddcutil firefox alacritty dolphin mpv flatpak pipewire-utils bluez
-bubblewrap podman spectacle kf6-kservice kf6-kconfig""".split()
+FEDORA = """git stow curl tar xz unzip jq gcc make python3-pillow python3-tkinter
+neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
+socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
+
+
+PLASMA = "dolphin wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
+MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
+neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
+alacritty mpv flatpak bubblewrap""".split()
+
+
+def excluded(name):
+    # Interpret this repo's anchored Stow exclusions for conflict backups too.
+    for pattern in (ROOT / ".stow-local-ignore").read_text().splitlines():
+        if pattern.startswith("^/") and re.search(pattern, "/" + name):
+            return True
+    return False
 
 
 def run(*args, data=None):
@@ -37,7 +52,7 @@ def links():
     files = sp.check_output(["git", "ls-files", "-z"]).decode().split("\0")
     conflicts = []
     for name in filter(None, files):
-        if name.startswith(("tests/", "README", ".stow")) or name in ("setup", "AGENTS.md"):
+        if excluded(name):
             continue
         source = ROOT / name
         dest = HOME / ("." + name[4:] if name.startswith("dot-") else name)
@@ -86,8 +101,8 @@ def system_file(path, content):
     run("sudo", "tee", path, data=content + "\n")
 
 
-def apps():
-    if not shutil.which("code"):
+def apps(fedora):
+    if fedora and not shutil.which("code"):
         if not Path("/etc/yum.repos.d/vscode.repo").exists():
             run("sudo", "rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc")
             system_file("/etc/yum.repos.d/vscode.repo", """[code]
@@ -97,7 +112,10 @@ enabled=1
 gpgcheck=1
 gpgkey=https://packages.microsoft.com/keys/microsoft.asc""")
         run("sudo", "dnf", "install", "-y", "code")
-    run(BIN / "vscode-deploy", "--auto")
+    if fedora or shutil.which("code"):
+        run(BIN / "vscode-deploy", "--auto")
+    else:
+        print("VS Code config linked. Run vscode-deploy after installing Code.")
     run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
         "https://dl.flathub.org/repo/flathub.flatpakrepo")
     for app in ("md.obsidian.Obsidian", "org.telegram.desktop"):
@@ -168,48 +186,80 @@ def spectacle():
     stamp.write_text(digest)
 
 
-def main():
-    os.chdir(ROOT)
-    if ROOT != HOME / ".dotfiles":
-        raise RuntimeError("Clone into ~/.dotfiles and run as the desktop user")
-    os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
-    branch = output("git", "branch", "--show-current")
-    print("Checkout", branch)
-    print("The tracked Codex config enables full access. Existing file conflicts are backed up.")
-    if not opts.links_only and not shutil.which("stow"):
-        run("sudo", "dnf", "install", "-y", "stow")
-    links()
+def deploy(os_id, branch):
+    fedora = os_id == "fedora"
+    mint = os_id == "linuxmint"
+    desktop_files = not excluded(".config/kdeglobals") and (ROOT / ".config/kdeglobals").exists()
+    if desktop_files and mint:
+        raise RuntimeError("This is a Plasma checkout. Use main or work-pc on Mint.")
+    if not opts.links_only and not (fedora or mint):
+        raise RuntimeError(f"Unsupported OS {os_id}. Use --links-only with GNU Stow.")
+    if not fedora and (opts.rpm or opts.docker):
+        raise RuntimeError("--rpm and --docker require Fedora.")
     if opts.links_only:
+        links()
         return
-    run("sudo", "dnf", "install", "-y", *PACKAGES, *opts.rpm)
+    if mint:
+        run("sudo", "apt-get", "update")
+    installer = ["sudo", "dnf" if fedora else "apt-get", "install", "-y"]
+    if not shutil.which("stow"):
+        run(*installer, "stow")
+    links()
+    plasma = fedora and desktop_files
+    if mint:
+        run(*installer, *MINT)
+    else:
+        run(*installer, *FEDORA, *(PLASMA if plasma else []), *opts.rpm)
+    setup_user(branch, fedora, plasma)
+
+
+def setup_user(branch, fedora, plasma):
     # The tomain alias commits via a separate checkout of main.
     worktree = HOME / ".dotfiles-main"
     if branch != "main" and not worktree.exists() and sp.run(
         ["git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"]
     ).returncode == 0:
         run("git", "worktree", "add", worktree, "main")
-    run("systemctl", "--user", "daemon-reload")
-    run("systemctl", "--user", "enable", "--now", "clip-bridge.service", "bt-duo-combine.service")
-    run("nvim", "--headless", "+Lazy! restore", "+qa")
-    apps()
-    if opts.full or opts.kanata:
+    if plasma or opts.kanata or (fedora and (opts.full or opts.docker)):
+        run("systemctl", "--user", "daemon-reload")
+    if plasma:
+        run("systemctl", "--user", "enable", "--now", "clip-bridge.service", "bt-duo-combine.service")
+    if fedora:
+        run("nvim", "--headless", "+Lazy! restore", "+qa")
+    apps(fedora)
+    if opts.kanata or (fedora and opts.full):
         kanata()
-    if opts.full or opts.docker:
+    if fedora and (opts.full or opts.docker):
         docker()
-    if not opts.stock_spectacle:
+    if plasma and not opts.stock_spectacle:
         spectacle()
     print("Sign out and back in after installation. Personal accounts and proxy secrets stay local.")
+
+
+def main():
+    os.chdir(ROOT)
+    if ROOT != HOME / ".dotfiles":
+        raise RuntimeError("Clone into ~/.dotfiles and run as the desktop user")
+    os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
+    if opts.preview_os and not opts.dry_run:
+        raise RuntimeError("--preview-os requires --dry-run")
+    os_id = opts.preview_os or platform.freedesktop_os_release()["ID"]
+    branch = output("git", "branch", "--show-current")
+    print("Checkout", branch, "OS", os_id)
+    print("The tracked Codex config enables full access. Existing file conflicts are backed up.")
+    deploy(os_id, branch)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
     parser.add_argument("--links-only", action="store_true", help="only link configs using existing GNU Stow")
-    parser.add_argument("--full", action="store_true", help="also configure Kanata input access and rootless Docker")
+    parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
     parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
     parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
     parser.add_argument("--stock-spectacle", action="store_true", help="skip the custom build")
     parser.add_argument("--rpm", action="append", type=Path, default=[], help="additional trusted local RPM, repeatable")
+    parser.add_argument("--preview-os", choices=["linuxmint", "fedora"], help="simulate another OS with --dry-run")
     opts = parser.parse_args()
     opts.rpm = [p.resolve(strict=True) for p in opts.rpm]
     try:

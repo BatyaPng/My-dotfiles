@@ -20,7 +20,9 @@ class SetupTest(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"))
         for name in ("setup", ".stow-local-ignore", ".stowrc"):
             shutil.copy(ROOT / name, self.repo / name)
-        for name in (".bashrc", ".gitconfig", "dot-codex/config.toml",
+        codex = "dot-codex" if "--dotfiles" in (self.repo / ".stowrc").read_text() else ".codex"
+        self.codex = self.repo / codex / "config.toml"
+        for name in (".bashrc", ".gitconfig", f"{codex}/config.toml",
                      "Obsidian/.obsidian/app.json", ".config/spectaclerc"):
             file = self.repo / name
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -44,7 +46,7 @@ class SetupTest(unittest.TestCase):
             self.assertEqual((self.home / name).resolve(), self.repo / name)
         self.assertTrue((self.home / "Obsidian/.obsidian/app.json").is_symlink())
         self.assertFalse((self.home / "setup").exists())
-        self.assertEqual((self.home / ".codex/config.toml").resolve(), self.repo / "dot-codex/config.toml")
+        self.assertEqual((self.home / ".codex/config.toml").resolve(), self.codex)
 
     def test_existing_vault(self):
         vault = self.home / "Obsidian/.obsidian"
@@ -57,11 +59,35 @@ class SetupTest(unittest.TestCase):
 
     def test_plan(self):
         before = set(self.home.iterdir())
-        plan = self.deploy("--dry-run", "--full")
+        (self.repo / ".config/kdeglobals").touch()
+        ignore = self.repo / ".stow-local-ignore"
+        ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
+        plan = self.deploy("--dry-run", "--full", "--preview-os", "fedora")
         self.assertIn("spectacle-warm install", plan)
         self.assertIn("kanata.service", plan)
         self.assertIn("docker.service", plan)
         self.assertEqual(set(self.home.iterdir()), before)
+
+
+    def test_shared_mint(self):
+        ignore = self.repo / ".stow-local-ignore"
+        if "# Desktop-specific" not in ignore.read_text():
+            self.skipTest("KDE device branch")
+        local = self.home / ".config/spectaclerc"
+        local.parent.mkdir()
+        local.write_text("local")
+        plan = self.deploy("--dry-run", "--full", "--preview-os", "linuxmint")
+        self.assertIn("apt-get install", plan)
+        for forbidden in ("dnf", "rpm", "spectacle", "clip-bridge", "bt-duo", "kanata", "docker", "dolphin"):
+            self.assertNotIn(forbidden, plan)
+        self.deploy("--links-only")
+        self.assertFalse(local.is_symlink())
+        self.assertEqual(local.read_text(), "local")
+        self.assertFalse((self.home / ".local/state/dotfiles").exists())
+
+    def test_preview_cannot_install(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.deploy("--preview-os", "linuxmint")
 
 
 if __name__ == "__main__":
