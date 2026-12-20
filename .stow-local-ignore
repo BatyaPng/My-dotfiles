@@ -8,7 +8,3 @@
 ^/\.codex($|/)
 ^/setup$
 ^/AGENTS\.md$
-# Desktop-specific paths excluded from a shared install
-^/\.config/(kdeglobals|kxkbrc|plasma-localerc|plasmashellrc|spectaclerc)$
-^/\.local/(bin|share)/spectacle-warm($|/)
-^/\.config/systemd/user/(clip-bridge|bt-duo-combine)\.service$
