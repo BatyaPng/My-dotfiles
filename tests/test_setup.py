@@ -1,7 +1,9 @@
 """Exercise deployment with a temporary HOME and the real GNU Stow."""
 import os
 from pathlib import Path
+import runpy
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -48,6 +50,13 @@ class SetupTest(unittest.TestCase):
         self.assertFalse((self.home / "setup").exists())
         self.assertEqual((self.home / ".codex/config.toml").resolve(), self.codex)
 
+    def test_removed_source_leaves_local_file_alone(self):
+        (self.repo / ".bashrc").unlink()
+        local = self.home / ".bashrc"
+        local.write_text("local")
+        self.deploy("--links-only")
+        self.assertEqual(local.read_text(), "local")
+
     def test_existing_vault(self):
         vault = self.home / "Obsidian/.obsidian"
         vault.mkdir(parents=True)
@@ -56,6 +65,96 @@ class SetupTest(unittest.TestCase):
         self.assertFalse(vault.is_symlink())
         self.assertTrue((vault / "app.json").is_symlink())
         self.assertEqual((vault / "private").read_text(), "local")
+
+    def fake_desktop(self, distro="fedora"):
+        # Keep subprocess tests independent of host packages, services and privileges.
+        tools = self.home / "tools"
+        tools.mkdir()
+        self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
+        setup = runpy.run_path(str(self.repo / "setup"))
+        packages = setup["packages_for"](distro == "fedora", True)
+        commands = {
+            "rpm": "printf '%s\\n' " + " ".join(packages),
+            "dpkg-query": "printf 'installed %s\\n' " + " ".join(packages),
+            "sudo": 'echo "$@" >> "$HOME/sudo.log"; exit 1',
+            "flatpak": 'test "$1" = info',
+            "systemctl": 'test "$2" = is-enabled || test "$2" = is-active',
+            "code": "exit 1",
+        }
+        for name, body in commands.items():
+            tool = tools / name
+            tool.write_text("#!/bin/sh\n" + body + "\n")
+            tool.chmod(0o755)
+        self.distro = distro
+
+    def review(self, answer="", *args):
+        command = ("import platform, runpy; "
+                   f"platform.freedesktop_os_release = lambda: {{'ID': '{self.distro}'}}; "
+                   "runpy.run_path('setup', run_name='__main__')")
+        return subprocess.run([sys.executable, "-B", "-c", command, *args], cwd=self.repo,
+                              env=self.env, input=answer, capture_output=True, text=True)
+
+    def test_review_decline_check_and_repair(self):
+        self.fake_desktop()
+        local = self.home / ".bashrc"
+        local.write_text("local")
+        for answer in ("", "\n", "no\n"):
+            result = self.review(answer)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(str(local), result.stdout)
+            self.assertEqual(local.read_text(), "local")
+            self.assertFalse((self.home / ".gitconfig").exists())
+            self.assertFalse((self.home / ".local").exists())
+        check = self.review("yes\n", "--check")
+        self.assertEqual(check.returncode, 1)
+        self.assertNotIn("[д/Н]", check.stdout)
+        self.assertFalse(local.is_symlink())
+        result = self.review("да\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(local.resolve(), self.repo / ".bashrc")
+        self.assertEqual(next((self.home / ".local/state/dotfiles").glob("backup-*/.bashrc")).read_text(), "local")
+        for args in ((), ("--check",)):
+            clean = self.review("", *args)
+            self.assertEqual(clean.returncode, 0, clean.stderr + clean.stdout)
+            self.assertNotIn("[д/Н]", clean.stdout)
+        self.assertFalse((self.home / "sudo.log").exists())
+
+    def test_review_installs_only_missing_packages(self):
+        self.fake_desktop()
+        self.deploy("--links-only")
+        tools = self.home / "tools"
+        rpm = tools / "rpm"
+        rpm.write_text(rpm.read_text().replace(" fzf ", " ") +
+                       'if test -f "$HOME/sudo.log"; then echo fzf; fi\n')
+        (tools / "sudo").write_text('#!/bin/sh\necho "$@" >> "$HOME/sudo.log"\n')
+        self.assertIn("fzf", self.review("n\n").stdout)
+        self.assertFalse((self.home / "sudo.log").exists())
+        result = self.review("yes\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((self.home / "sudo.log").read_text().strip(), "dnf install -y fzf")
+
+    def test_review_waypipe(self):
+        self.fake_desktop("linuxmint")
+        ignore = self.repo / ".stow-local-ignore"
+        ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
+        patch = self.repo / ".local/share/waypipe/clipboard.patch"
+        patch.parent.mkdir(parents=True)
+        patch.write_bytes(b"one")
+        self.deploy("--links-only")
+        self.assertIn("Waypipe", self.review().stdout)
+        binary = self.home / ".local/bin/waypipe-clipboard"
+        binary.parent.mkdir(parents=True)
+        binary.touch(mode=0o755)
+        stamp = self.home / ".local/state/dotfiles/waypipe-build"
+        stamp.parent.mkdir(parents=True)
+        digest = runpy.run_path(str(self.repo / "setup"))["waypipe_digest"]
+        stamp.write_text(digest())
+        result = self.review("y\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(binary.with_name("waypipe").resolve(), binary)
+        patch.write_bytes(b"two")
+        self.assertIn("Waypipe", self.review().stdout)
+        self.assertFalse((self.home / "sudo.log").exists())
 
     def test_plan(self):
         before = set(self.home.iterdir())

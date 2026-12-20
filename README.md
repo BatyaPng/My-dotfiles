@@ -40,7 +40,20 @@ Replace `laptop` with `main` for the shared setup.
 git clone -b laptop git@github.com:BatyaPng/My-dotfiles.git ~/.dotfiles && ~/.dotfiles/setup --full
 ```
 
-From an existing checkout, use `~/.dotfiles/setup --full`. Run as the desktop
+For an existing checkout run `~/.dotfiles/setup`. It compares the current
+checkout with the installed system, prints differences and asks once before
+making changes. Press Enter to cancel. Answer `y` or `да` to apply the listed
+repairs and check again. A clean system needs no confirmation.
+
+The check covers tracked Stow links, distribution packages, Flatpaks, VS Code
+extensions and the main worktree. Fedora also checks Neovim plugin revisions,
+and Fedora Plasma checks the desktop services and compatible Spectacle build.
+Plasma profiles offer the patched Waypipe build even if the distribution
+package is present. The shared profile checks an existing patched installation.
+Kanata, Docker and local RPMs remain opt-in. Explicit install flags run the
+installer directly. Use `--dry-run` with those flags to preview it.
+
+Run as the desktop
 user in a Plasma session. The installer requests sudo for system changes.
 Use `--dry-run --full` to inspect the plan first. Files that conflict with
 tracked links are moved into private directories under
@@ -51,7 +64,8 @@ Codex setting below. Sign out and back in for input groups and Plasma.
 |---|---|
 | `stow .` | Link files only, with normal Stow conflict handling |
 | `./setup --links-only` | Back up conflicting files, then run Stow |
-| `./setup` | Stow, distribution packages, VS Code extensions when available and Flatpaks. Fedora adds Neovim plugins, and the Plasma checkout adds desktop services and the compatible Spectacle build |
+| `./setup` | Check the current profile and offer to repair differences |
+| `./setup --check` | Report only. Exit 0 when clean, 1 on differences or errors |
 | `./setup --full` | On Fedora, also install Kanata with input device access and rootless Docker |
 | `./setup --kanata` or `./setup --docker` | Add just one optional component |
 | `./setup --stock-spectacle` | Skip building Spectacle |

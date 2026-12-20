@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Deploy this checkout to Fedora or Linux Mint. Run as the desktop user."""
+"""With no arguments, check this checkout and offer to repair differences. Run as the desktop user."""
 import argparse
 import getpass
 import hashlib
+import json
 import os
 import platform
 import re
+from functools import partial
 from pathlib import Path
 import shlex
 import shutil
@@ -48,14 +50,16 @@ def output(*args):
     return sp.check_output(args, text=True).strip()
 
 
-def links():
+def link_changes():
     # Stow cannot take over regular files. Move only exact file conflicts.
     files = sp.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-    conflicts = []
+    missing, conflicts = [], []
     for name in filter(None, files):
         if excluded(name):
             continue
         source = ROOT / name
+        if not source.exists() and not source.is_symlink():
+            continue  # Stow skips tracked files removed locally.
         dest = HOME / ("." + name[4:] if name.startswith("dot-") else name)
         if dest.resolve() == source.resolve() or dest.name == ".gitignore":
             continue
@@ -63,6 +67,13 @@ def links():
             if dest.is_dir() or dest.parent.resolve() != dest.parent:
                 raise RuntimeError(f"Review directory or linked parent before deployment: {dest}")
             conflicts.append(dest)
+        else:
+            missing.append(dest)
+    return missing, conflicts
+
+
+def links():
+    _, conflicts = link_changes()
     if conflicts:
         print("Back up before linking:", *conflicts, sep="\n  ")
     vault = HOME / "Obsidian/.obsidian"
@@ -102,24 +113,35 @@ def system_file(path, content):
     run("sudo", "tee", path, data=content + "\n")
 
 
-def apps(fedora):
-    if fedora and not shutil.which("code"):
-        if not Path("/etc/yum.repos.d/vscode.repo").exists():
-            run("sudo", "rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc")
-            system_file("/etc/yum.repos.d/vscode.repo", """[code]
+FLATPAKS = ("md.obsidian.Obsidian", "org.telegram.desktop")
+
+
+def install_code():
+    if not Path("/etc/yum.repos.d/vscode.repo").exists():
+        run("sudo", "rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc")
+        system_file("/etc/yum.repos.d/vscode.repo", """[code]
 name=Visual Studio Code
 baseurl=https://packages.microsoft.com/yumrepos/vscode
 enabled=1
 gpgcheck=1
 gpgkey=https://packages.microsoft.com/keys/microsoft.asc""")
-        run("sudo", "dnf", "install", "-y", "code")
+    run("sudo", "dnf", "install", "-y", "code")
+
+
+def apps(fedora):
+    if fedora and not shutil.which("code"):
+        install_code()
     if fedora or shutil.which("code"):
         run(BIN / "vscode-deploy", "--auto")
     else:
         print("VS Code config linked. Run vscode-deploy after installing Code.")
+    install_flatpaks(FLATPAKS)
+
+
+def install_flatpaks(apps):
     run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
         "https://dl.flathub.org/repo/flathub.flatpakrepo")
-    for app in ("md.obsidian.Obsidian", "org.telegram.desktop"):
+    for app in apps:
         if opts.dry_run or sp.run(["flatpak", "info", app], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
             run("flatpak", "install", "--user", "-y", "flathub", app)
 
@@ -167,12 +189,26 @@ def docker():
         run("systemctl", "--user", "enable", "claude-xray-proxy.service")
 
 
+WAYPIPE_SHA = "e75e4bb5471e6f413aae1e00b0abddf02ec9f1f56db31d4c50535436c4e7282d"
+WAYPIPE_PATCH = Path(".local/share/waypipe/clipboard.patch")
+
+
+def waypipe_digest():
+    return hashlib.sha256(WAYPIPE_SHA.encode() + (ROOT / WAYPIPE_PATCH).read_bytes()).hexdigest()
+
+
+def built(name, digest, binary):
+    stamp = STATE / (name + "-build")
+    return (stamp.is_file() and stamp.read_text() == digest
+            and binary.is_file() and os.access(binary, os.X_OK))
+
+
 def waypipe(installer, fedora):
-    patch = HOME / ".local/share/waypipe/clipboard.patch"
+    patch = HOME / WAYPIPE_PATCH
     target = BIN / "waypipe-clipboard"
     link = BIN / "waypipe"
     stamp = STATE / "waypipe-build"
-    sha = "e75e4bb5471e6f413aae1e00b0abddf02ec9f1f56db31d4c50535436c4e7282d"
+    sha = WAYPIPE_SHA
     url = "https://mirror.math.princeton.edu/pub/ubuntu/pool/universe/w/waypipe/waypipe_0.11.0.orig.tar.bz2"
     deps = ("rust pkgconf-pkg-config bindgen-cli clang-devel lz4-devel libzstd-devel "
             "xxhash-devel mesa-libgbm-devel vulkan-headers libavcodec-free-devel libavutil-free-devel"
@@ -180,8 +216,10 @@ def waypipe(installer, fedora):
             "rustc pkg-config bindgen libclang-dev liblz4-dev libzstd-dev libxxhash-dev "
             "libgbm-dev libvulkan-dev libavcodec-dev libavutil-dev")
     if not opts.dry_run:
-        digest = hashlib.sha256(sha.encode() + patch.read_bytes()).hexdigest()
-    if opts.dry_run or not (stamp.is_file() and stamp.read_text() == digest and target.is_file()):
+        if patch.resolve() != ROOT / WAYPIPE_PATCH:
+            raise RuntimeError(f"Expected a Stow link at {patch}")
+        digest = waypipe_digest()
+    if opts.dry_run or not built("waypipe", digest, target):
         run(*installer, "cargo", "clang", "glslc", "bzip2", *deps.split())
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "source.tar.bz2"
@@ -213,24 +251,196 @@ def waypipe(installer, fedora):
         print("Existing waypipe preserved. Use waypipe --remote-bin waypipe-clipboard ssh HOST.")
 
 
+SPECTACLE_UNIT = "app-org.kde.spectacle.service"
+
+
+def spectacle_digest():
+    parts = sorted(p for p in (ROOT / ".local/share/spectacle-warm").rglob("*") if p.is_file()) + [ROOT / ".local/bin/spectacle-warm"]
+    return hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
+
+
+def spectacle_ready(digest):
+    binary = HOME / ".local/libexec/spectacle-warm/spectacle"
+    unit = Path(".config/systemd/user") / (SPECTACLE_UNIT + ".d")
+    source = ROOT / ".local/share/spectacle-warm/service" / unit
+    desktop = HOME / ".local/share/applications/org.kde.spectacle.desktop"
+    wants = HOME / ".config/systemd/user/plasma-workspace.target.wants" / SPECTACLE_UNIT
+    return (built("spectacle", digest, binary) and wants.is_file()
+            and desktop.is_file() and f"Exec={binary}" in desktop.read_text().splitlines()
+            and all((HOME / unit / conf).resolve() == source / conf
+                    for conf in ("local-build.conf", "keep-ready.conf")))
+
+
+def compatible_spectacle():
+    return output("rpm", "-q", "--qf", "%{VERSION}", "spectacle") == "6.8.4"
+
+
 def spectacle():
     if opts.dry_run:
         run(BIN / "spectacle-warm", "install")
         return
-    if output("rpm", "-q", "--qf", "%{VERSION}", "spectacle") != "6.8.4":
+    if not compatible_spectacle():
         print("Keeping system Spectacle. The resident patch requires 6.8.4.")
         return
     stamp = STATE / "spectacle-build"
-    parts = sorted(p for p in (ROOT / ".local/share/spectacle-warm").rglob("*") if p.is_file()) + [ROOT / ".local/bin/spectacle-warm"]
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
-    override = HOME / ".config/systemd/user/app-org.kde.spectacle.service.d/local-build.conf"
-    if (stamp.exists() and stamp.read_text() == digest and override.exists()
-            and (HOME / ".local/libexec/spectacle-warm/spectacle").is_file()):
+    digest = spectacle_digest()
+    if spectacle_ready(digest):
         print("Resident Spectacle already installed.")
         return
     run(BIN / "spectacle-warm", "install")
     STATE.mkdir(parents=True, exist_ok=True)
     stamp.write_text(digest)
+
+
+def packages_for(fedora, plasma):
+    if fedora:
+        return FEDORA + (FEDORA_PLASMA if plasma else [])
+    packages = [pkg for pkg in MINT if pkg != "neovim" or not shutil.which("nvim")]
+    if plasma:
+        packages.extend(MINT_PLASMA)
+        if not (shutil.which("wl-copy") and shutil.which("wl-paste")):
+            packages.append("wl-clipboard")
+    return packages
+
+
+def installed_packages(fedora):
+    if fedora:
+        return set(output("rpm", "-qa", "--qf", "%{NAME}\\n").splitlines())
+    rows = output("dpkg-query", "-W", "-f=${db:Status-Status} ${Package}\\n")
+    return {row.split()[1] for row in rows.splitlines() if row.startswith("installed ")}
+
+
+def succeeds(*args):
+    return bool(shutil.which(args[0])) and sp.run(
+        args, stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0
+
+
+def missing_extensions():
+    wanted = ROOT / ".config/Code/extensions.txt"
+    if not wanted.is_file():
+        return []
+    registry = HOME / ".vscode/extensions/extensions.json"
+    installed = set()
+    if registry.is_file():
+        installed = {ext["identifier"]["id"].lower() for ext in json.loads(registry.read_text())}
+    names = (line.strip().lower() for line in wanted.read_text().splitlines())
+    return [name for name in names if name and not name.startswith("#") and name not in installed]
+
+
+def outdated_plugins():
+    lock = ROOT / ".config/nvim/lazy-lock.json"
+    if not lock.is_file():
+        return []
+    base = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "nvim/lazy"
+    return [name for name, spec in json.loads(lock.read_text()).items()
+            if not (base / name / ".git").exists()
+            or output("git", "-C", base / name, "rev-parse", "HEAD") != spec["commit"]]
+
+
+def install_packages(installer, packages):
+    if "apt-get" in installer:
+        run("sudo", "apt-get", "update")
+    run(*installer, *packages)
+
+
+DESKTOP_UNITS = ("clip-bridge.service", "bt-duo-combine.service")
+MAIN_WORKTREE = HOME / ".dotfiles-main"
+
+
+def needs_worktree(branch):
+    return (branch != "main" and not MAIN_WORKTREE.exists()
+            and succeeds("git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"))
+
+
+def create_worktree():
+    run("git", "worktree", "add", MAIN_WORKTREE, "main")
+
+
+def enable_units(units):
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "enable", "--now", *units)
+
+
+def repairs(branch, fedora, plasma, custom_capture, installer):
+    installed = installed_packages(fedora)
+    packages = [pkg for pkg in packages_for(fedora, plasma) if pkg not in installed]
+    if packages:
+        yield "Установить пакеты: " + ", ".join(packages), partial(install_packages, installer, packages)
+
+    missing, conflicts = link_changes()
+    if missing or conflicts:
+        details = [f"создать ссылку {p}" for p in missing]
+        details += [f"сохранить резервную копию и заменить ссылкой {p}" for p in conflicts]
+        yield "Stow\n    " + "\n    ".join(details), links
+
+    if needs_worktree(branch):
+        yield f"Создать рабочую копию main в {MAIN_WORKTREE}", create_worktree
+
+    if fedora and plasma:
+        units = [unit for unit in DESKTOP_UNITS
+                 if not all(succeeds("systemctl", "--user", check, unit)
+                            for check in ("is-enabled", "is-active"))]
+        if units:
+            yield "Включить и запустить " + ", ".join(units), partial(enable_units, units)
+
+    if fedora:
+        plugins = outdated_plugins()
+        if plugins:
+            yield "Восстановить плагины Neovim: " + ", ".join(plugins), partial(
+                run, "nvim", "--headless", "+Lazy! restore", "+qa")
+        if not shutil.which("code"):
+            yield "Установить VS Code из репозитория Microsoft", install_code
+    if fedora or shutil.which("code"):
+        extensions = missing_extensions()
+        if extensions:
+            yield "Установить расширения VS Code: " + ", ".join(extensions), partial(run, BIN / "vscode-deploy")
+    apps = [app for app in FLATPAKS if not succeeds("flatpak", "info", app)]
+    if apps:
+        yield "Установить из Flathub: " + ", ".join(apps), partial(install_flatpaks, apps)
+
+    if (plasma or (STATE / "waypipe-build").exists()) and (ROOT / WAYPIPE_PATCH).is_file():
+        target = BIN / "waypipe-clipboard"
+        link = BIN / "waypipe"
+        if not built("waypipe", waypipe_digest(), target):
+            yield "Установить зависимости и собрать Waypipe с патчем буфера обмена", partial(
+                waypipe, installer, fedora)
+        elif not link.exists() and not link.is_symlink():
+            yield f"Создать ссылку {link} на {target}", partial(waypipe, installer, fedora)
+        if (link.exists() or link.is_symlink()) and link.resolve() != target:
+            yield f"Проверить вручную: {link} занят, сохраню существующий файл", None
+
+    if custom_capture:
+        if "spectacle" not in installed or compatible_spectacle():
+            if not spectacle_ready(spectacle_digest()):
+                yield "Собрать и подключить резидентный Spectacle 6.8.4 при совместимой версии RPM", spectacle
+            elif not succeeds("systemctl", "--user", "is-active", SPECTACLE_UNIT):
+                yield "Запустить Spectacle", partial(run, "systemctl", "--user", "start", SPECTACLE_UNIT)
+        elif (HOME / ".config/systemd/user" / (SPECTACLE_UNIT + ".d/local-build.conf")).exists():
+            yield "Версия Spectacle несовместима с патчем. Проверьте spectacle-warm restore", None
+
+
+def review(*args):
+    for attempt in range(2):
+        plan = list(repairs(*args))
+        if not plan:
+            print("Расхождений не найдено.")
+            return
+        print("Остались расхождения:" if attempt else "Обнаружены расхождения:")
+        for description, _ in plan:
+            print("  -", description)
+        actions = [action for _, action in plan if action]
+        if opts.check or attempt or not actions:
+            raise SystemExit(1)
+        try:
+            answer = input("Выполнить все предложенные исправления? [д/Н] ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer.strip().casefold() not in {"д", "да", "y", "yes"}:
+            print("Изменения не внесены.")
+            return
+        for action in actions:
+            action()
+        print("Повторная проверка…")
 
 
 def deploy(os_id, branch):
@@ -247,21 +457,16 @@ def deploy(os_id, branch):
     if opts.links_only:
         links()
         return
+    installer = ["sudo", "dnf" if fedora else "apt-get", "install", "-y"]
+    if opts.check or opts.interactive:
+        review(branch, fedora, plasma, custom_capture, installer)
+        return
     if mint:
         run("sudo", "apt-get", "update")
-    installer = ["sudo", "dnf" if fedora else "apt-get", "install", "-y"]
     if not shutil.which("stow"):
         run(*installer, "stow")
     links()
-    if mint:
-        packages = [pkg for pkg in MINT if pkg != "neovim" or not shutil.which("nvim")]
-        if plasma:
-            packages.extend(MINT_PLASMA)
-            if not (shutil.which("wl-copy") and shutil.which("wl-paste")):
-                packages.append("wl-clipboard")
-        run(*installer, *packages)
-    else:
-        run(*installer, *FEDORA, *(FEDORA_PLASMA if plasma else []), *opts.rpm)
+    run(*installer, *packages_for(fedora, plasma), *opts.rpm)
     if opts.waypipe_server:
         waypipe(installer, fedora)
     setup_user(branch, fedora, plasma, custom_capture)
@@ -269,15 +474,12 @@ def deploy(os_id, branch):
 
 def setup_user(branch, fedora, plasma, custom_capture):
     # The tomain alias commits via a separate checkout of main.
-    worktree = HOME / ".dotfiles-main"
-    if branch != "main" and not worktree.exists() and sp.run(
-        ["git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"]
-    ).returncode == 0:
-        run("git", "worktree", "add", worktree, "main")
-    if plasma or opts.kanata or (fedora and (opts.full or opts.docker)):
-        run("systemctl", "--user", "daemon-reload")
+    if needs_worktree(branch):
+        create_worktree()
     if plasma and fedora:
-        run("systemctl", "--user", "enable", "--now", "clip-bridge.service", "bt-duo-combine.service")
+        enable_units(DESKTOP_UNITS)
+    elif plasma or opts.kanata or (fedora and (opts.full or opts.docker)):
+        run("systemctl", "--user", "daemon-reload")
     if fedora:
         run("nvim", "--headless", "+Lazy! restore", "+qa")
     apps(fedora)
@@ -306,6 +508,7 @@ def main():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="report drift without prompting or changing files")
     parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
     parser.add_argument("--links-only", action="store_true", help="only link configs using existing GNU Stow")
     parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
@@ -316,8 +519,11 @@ if __name__ == "__main__":
     parser.add_argument("--rpm", action="append", type=Path, default=[], help="additional trusted local RPM, repeatable")
     parser.add_argument("--preview-os", choices=["linuxmint", "fedora"], help="simulate another OS with --dry-run")
     opts = parser.parse_args()
+    opts.interactive = len(sys.argv) == 1
+    if opts.check and len(sys.argv) != 2:
+        parser.error("--check must be used alone")
     opts.rpm = [p.resolve(strict=True) for p in opts.rpm]
     try:
         main()
-    except (OSError, RuntimeError, sp.CalledProcessError) as error:
+    except (OSError, RuntimeError, json.JSONDecodeError, sp.CalledProcessError) as error:
         sys.exit(f"Setup stopped. {error}")
