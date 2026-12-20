@@ -59,7 +59,9 @@ class SetupTest(unittest.TestCase):
 
     def test_plan(self):
         before = set(self.home.iterdir())
-        (self.repo / ".config/kdeglobals").touch()
+        helper = self.repo / ".local/bin/spectacle-warm"
+        helper.parent.mkdir(parents=True)
+        helper.touch()
         ignore = self.repo / ".stow-local-ignore"
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
         plan = self.deploy("--dry-run", "--full", "--preview-os", "fedora")
@@ -68,6 +70,17 @@ class SetupTest(unittest.TestCase):
         self.assertIn("docker.service", plan)
         self.assertEqual(set(self.home.iterdir()), before)
 
+
+    def test_mint_plasma(self):
+        ignore = self.repo / ".stow-local-ignore"
+        ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
+        plan = self.deploy("--dry-run", "--full", "--preview-os", "linuxmint")
+        for required in ("apt-get install", "plasma-desktop", "kwin-wayland", "kde-spectacle"):
+            self.assertIn(required, plan)
+        for forbidden in ("dnf", "rpm", "spectacle-warm", "clip-bridge.service", "bt-duo-combine.service"):
+            self.assertNotIn(forbidden, plan)
+        self.deploy("--links-only")
+        self.assertTrue((self.home / ".config/spectaclerc").is_symlink())
 
     def test_shared_mint(self):
         ignore = self.repo / ".stow-local-ignore"

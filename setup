@@ -23,7 +23,8 @@ neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
 socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
 
 
-PLASMA = "dolphin wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
+FEDORA_PLASMA = "dolphin wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
+MINT_PLASMA = "plasma-desktop kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin".split()
 MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
 neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
 alacritty mpv flatpak bubblewrap""".split()
@@ -189,9 +190,10 @@ def spectacle():
 def deploy(os_id, branch):
     fedora = os_id == "fedora"
     mint = os_id == "linuxmint"
-    desktop_files = not excluded(".config/kdeglobals") and (ROOT / ".config/kdeglobals").exists()
-    if desktop_files and mint:
-        raise RuntimeError("This is a Plasma checkout. Use main or work-pc on Mint.")
+    # Stow selects the desktop profile independently of the package manager.
+    plasma = not excluded(".config/spectaclerc") and (ROOT / ".config/spectaclerc").is_file()
+    custom_capture = plasma and fedora and (ROOT / ".local/bin/spectacle-warm").is_file()
+    print("Desktop profile", "Plasma" if plasma else "shared")
     if not opts.links_only and not (fedora or mint):
         raise RuntimeError(f"Unsupported OS {os_id}. Use --links-only with GNU Stow.")
     if not fedora and (opts.rpm or opts.docker):
@@ -205,15 +207,19 @@ def deploy(os_id, branch):
     if not shutil.which("stow"):
         run(*installer, "stow")
     links()
-    plasma = fedora and desktop_files
     if mint:
-        run(*installer, *MINT)
+        packages = [pkg for pkg in MINT if pkg != "neovim" or not shutil.which("nvim")]
+        if plasma:
+            packages.extend(MINT_PLASMA)
+            if not (shutil.which("wl-copy") and shutil.which("wl-paste")):
+                packages.append("wl-clipboard")
+        run(*installer, *packages)
     else:
-        run(*installer, *FEDORA, *(PLASMA if plasma else []), *opts.rpm)
-    setup_user(branch, fedora, plasma)
+        run(*installer, *FEDORA, *(FEDORA_PLASMA if plasma else []), *opts.rpm)
+    setup_user(branch, fedora, plasma, custom_capture)
 
 
-def setup_user(branch, fedora, plasma):
+def setup_user(branch, fedora, plasma, custom_capture):
     # The tomain alias commits via a separate checkout of main.
     worktree = HOME / ".dotfiles-main"
     if branch != "main" and not worktree.exists() and sp.run(
@@ -222,7 +228,7 @@ def setup_user(branch, fedora, plasma):
         run("git", "worktree", "add", worktree, "main")
     if plasma or opts.kanata or (fedora and (opts.full or opts.docker)):
         run("systemctl", "--user", "daemon-reload")
-    if plasma:
+    if plasma and fedora:
         run("systemctl", "--user", "enable", "--now", "clip-bridge.service", "bt-duo-combine.service")
     if fedora:
         run("nvim", "--headless", "+Lazy! restore", "+qa")
@@ -231,7 +237,7 @@ def setup_user(branch, fedora, plasma):
         kanata()
     if fedora and (opts.full or opts.docker):
         docker()
-    if plasma and not opts.stock_spectacle:
+    if custom_capture and not opts.stock_spectacle:
         spectacle()
     print("Sign out and back in after installation. Personal accounts and proxy secrets stay local.")
 

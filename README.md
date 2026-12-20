@@ -8,7 +8,7 @@ Configs for [GNU Stow](https://www.gnu.org/software/stow/). The repo mirrors
 | `main`    | Device-independent configs                 |
 | `pc`      | Home PC (NVIDIA RTX 2080 Ti, Fedora KDE)   |
 | `laptop`  | ThinkPad E16 Gen 2 (Fedora KDE)            |
-| `work-pc` | Work machine (Linux Mint)                  |
+| `work-pc` | Work machine (Linux Mint, KDE Wayland)     |
 
 Device branches are `main` plus a few commits with that device's
 differences. Shared changes go to `main`, then each device branch is
@@ -23,10 +23,13 @@ git switch pc && git rebase main
 GNU Stow owns the files. Run `stow .` from `~/.dotfiles` to link the checked
 out branch. Shared links include Bash, tmux, Neovim, VS Code and Obsidian.
 On main, Stow excludes Plasma settings, Spectacle and desktop-specific units.
-The laptop branch enables them. Keep machine-specific files on the corresponding device branch.
+The laptop and work-pc branches enable their own Plasma settings. Keep machine-specific files on the corresponding device branch.
 
-Setup reads the OS from /etc/os-release. Linux Mint uses apt-get and skips
-Plasma, DNF, RPM, Docker setup and automatic input group changes. On Mint,
+Setup reads the OS from /etc/os-release. Linux Mint uses apt-get. The
+work-pc branch includes Plasma Wayland and distro Spectacle. It leaves
+the clipboard bridge and Bluetooth service disabled unless already enabled.
+Only Fedora builds the patched Spectacle. Mint skips DNF, RPM, Docker
+setup and automatic input group changes. On Mint,
 use `./setup --dry-run` to inspect the plan. The installer needs Python 3.10+
 and Git. Older Mint releases can still run `stow .` with a compatible Stow.
 
