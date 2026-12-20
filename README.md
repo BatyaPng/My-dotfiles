@@ -204,6 +204,11 @@ systemctl --user enable --now kanata
 
 ## KDE Plasma and Spectacle on Fedora 44
 
+The laptop branch also links `kcminputrc` and `powerdevilrc`. The ThinkPad
+uses natural scrolling on the ELAN touchpad, the saved Logitech G304
+pointer settings and a visible battery indicator. Idle screen power-off
+and automatic suspend are disabled on AC and battery.
+
 On the KDE device branch Stow links settings for RU/US layouts, US English locale, the Fedora
 Dark theme and disabled animations. Meta+Space switches layouts.
 Meta+Shift+S starts rectangular capture. The custom build is optional.

@@ -1,0 +1,6 @@
+[Libinput][1133][16500][Logitech G304]
+PointerAcceleration=-0.600
+PointerAccelerationProfile=1
+
+[Libinput][1267][12811][ELAN06C9:00 04F3:320B Touchpad]
+NaturalScroll=true
