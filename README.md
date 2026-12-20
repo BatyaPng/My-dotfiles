@@ -20,11 +20,40 @@ git switch pc && git rebase main
 
 ## Install
 
+GNU Stow owns the files. Run `stow .` from `~/.dotfiles` to link the checked
+out branch, including KDE, Bash, tmux, Neovim, VS Code, Obsidian and user
+units. Keep machine-specific files on the corresponding device branch.
+
+For a new Fedora KDE account with Git and Python 3, use one command.
+Replace `laptop` with `main` for the shared setup.
+
 ```sh
-git clone <repo> ~/.dotfiles && cd ~/.dotfiles
-git switch <device>
-stow .
+git clone -b laptop git@github.com:BatyaPng/My-dotfiles.git ~/.dotfiles && ~/.dotfiles/setup --full
 ```
+
+From an existing checkout, use `~/.dotfiles/setup --full`. Run as the desktop
+user in a Plasma session. The installer requests sudo for system changes.
+Use `--dry-run --full` to inspect the plan first. Files that conflict with
+tracked links are moved into private directories under
+`~/.local/state/dotfiles/backup-*` before Stow runs. Check the full-access
+Codex setting below. Sign out and back in for input groups and Plasma.
+
+| Command | Scope |
+|---|---|
+| `stow .` | Link files only, with normal Stow conflict handling |
+| `./setup --links-only` | Back up conflicting files, then run Stow |
+| `./setup` | Stow, Fedora packages, VS Code and extensions, Flatpaks, Neovim plugins, clipboard and Bluetooth services, compatible Spectacle build |
+| `./setup --full` | Also install Kanata with input device access and rootless Docker |
+| `./setup --kanata` or `./setup --docker` | Add just one optional component |
+| `./setup --stock-spectacle` | Skip building Spectacle |
+
+Use `--rpm /path/to/trusted.rpm` for each additional NoMachine or Throne
+package. Agent images require installed native Claude and Codex binaries.
+The proxy unit is enabled only when Xray and its private config exist.
+Keep logins, proxy credentials and Obsidian secrets outside Git.
+On device branches setup creates the main worktree for `git tomain`
+when origin/main is available. Update older device branches from main
+before using setup.
 
 `.stowrc` sets `--no-folding`: every file is linked on its own, so programs
 that create files next to their config (e.g. `systemctl --user enable`)
@@ -113,23 +142,19 @@ systemctl --user enable --now kanata
 
 ## KDE Plasma and Spectacle on Fedora 44
 
-After `stow .`, run the following commands in a Plasma session. Both are optional.
+Stow links KDE settings for RU/US layouts, US English locale, the Fedora
+Dark theme, disabled animations and the panel. Meta+Space switches layouts.
+Meta+Shift+S starts rectangular capture. The custom build is optional.
 
 ```sh
-kde-preferences
 spectacle-warm check
 spectacle-warm install
 ```
 
-`kde-preferences` writes selected keys with KConfig. It sets the RU/US
-layouts, US English locale, Fedora Dark look and feel when available, zero
-animation duration, contrast and panel 27 settings. Log out and back in
-to pick up the changes. The stowed shortcuts use Meta+Space for layouts
-and Meta+Shift+S for a rectangular screenshot.
-
 `spectacle-warm check` verifies the upstream archive and tests the patch.
 Installation requires Fedora's Spectacle 6.8.4, Git, curl, tar, xz and
-rootless Podman. The build runs in a disposable Fedora 44 container.
+rootless Podman. The installer activates the optional systemd overrides
+with a separate Stow package. The build runs in a disposable Fedora 44 container.
 The user service starts with Plasma and prepares a hidden selection
 window on single-screen setups. The system RPM stays installed.
 
@@ -305,15 +330,9 @@ so applications in network namespaces can access the client's X server.
 
 ## Obsidian
 
-`Obsidian/.obsidian` is the config of the vault `~/Obsidian`. Unlike the
-rest, the whole directory is one symlink, so settings files Obsidian creates
-later (new plugins, snippets) land in the repo; its `.gitignore` drops
-volatile state, plugin code and secrets. Create the link before `stow .`
-(stow keeps it as is):
-
-```sh
-ln -s ../.dotfiles/Obsidian/.obsidian ~/Obsidian/.obsidian
-```
+Stow links the tracked files under `~/Obsidian/.obsidian` individually.
+Add new settings explicitly after checking for secrets. Existing directory
+links to this checkout also work.
 
 Only remotely-save is tracked in full; other plugins keep just their
 settings, so reinstall them from Community plugins. remotely-save credentials are not in

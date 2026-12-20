@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Deploy this checkout to a Fedora KDE account. Run as the desktop user."""
+import argparse
+import getpass
+import hashlib
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import zipfile
+
+HOME = Path.home()
+ROOT = Path(__file__).resolve().parent
+BIN = HOME / ".local/bin"
+STATE = HOME / ".local/state/dotfiles"
+PACKAGES = """git stow curl tar xz unzip jq gcc make python3-pillow python3-tkinter
+neovim tmux ripgrep fd-find fzf lazygit wl-clipboard xclip xprop xorg-x11-xauth
+socat libnotify ddcutil firefox alacritty dolphin mpv flatpak pipewire-utils bluez
+bubblewrap podman spectacle kf6-kservice kf6-kconfig""".split()
+
+
+def run(*args, data=None):
+    print("+", shlex.join(map(str, args)), flush=True)
+    if not opts.dry_run:
+        sp.run(args, input=data, text=True, check=True)
+
+
+def output(*args):
+    return sp.check_output(args, text=True).strip()
+
+
+def links():
+    # Stow cannot take over regular files. Move only exact file conflicts.
+    files = sp.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+    conflicts = []
+    for name in filter(None, files):
+        if name.startswith(("tests/", "README", ".stow")) or name in ("setup", "AGENTS.md"):
+            continue
+        source = ROOT / name
+        dest = HOME / ("." + name[4:] if name.startswith("dot-") else name)
+        if dest.resolve() == source.resolve() or dest.name == ".gitignore":
+            continue
+        if dest.exists() or dest.is_symlink():
+            if dest.is_dir() or dest.parent.resolve() != dest.parent:
+                raise RuntimeError(f"Review directory or linked parent before deployment: {dest}")
+            conflicts.append(dest)
+    if conflicts:
+        print("Back up before linking:", *conflicts, sep="\n  ")
+    vault = HOME / "Obsidian/.obsidian"
+    if vault.is_symlink() and vault.resolve() != ROOT / "Obsidian/.obsidian":
+        raise RuntimeError(f"Review vault link before deployment: {vault}")
+    if opts.dry_run:
+        run("stow", ".")
+        return
+    moved = []
+    try:
+        if conflicts:
+            STATE.mkdir(parents=True, exist_ok=True)
+            backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
+            print("Backup directory", backup)
+            for dest in conflicts:
+                saved = backup / dest.relative_to(HOME)
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                dest.rename(saved)
+                moved.append((dest, saved))
+        run("stow", ".")
+    except BaseException:
+        for dest, saved in reversed(moved):
+            if not dest.exists() and not dest.is_symlink():
+                saved.rename(dest)
+        raise
+
+
+def system_file(path, content):
+    file = Path(path)
+    if file.exists():
+        if opts.dry_run:
+            print("Check", file)
+            return
+        if file.read_text().strip() != content.strip():
+            raise RuntimeError(f"Review existing {file} before changing it")
+        return
+    run("sudo", "tee", path, data=content + "\n")
+
+
+def apps():
+    if not shutil.which("code"):
+        if not Path("/etc/yum.repos.d/vscode.repo").exists():
+            run("sudo", "rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc")
+            system_file("/etc/yum.repos.d/vscode.repo", """[code]
+name=Visual Studio Code
+baseurl=https://packages.microsoft.com/yumrepos/vscode
+enabled=1
+gpgcheck=1
+gpgkey=https://packages.microsoft.com/keys/microsoft.asc""")
+        run("sudo", "dnf", "install", "-y", "code")
+    run(BIN / "vscode-deploy", "--auto")
+    run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
+        "https://dl.flathub.org/repo/flathub.flatpakrepo")
+    for app in ("md.obsidian.Obsidian", "org.telegram.desktop"):
+        if opts.dry_run or sp.run(["flatpak", "info", app], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
+            run("flatpak", "install", "--user", "-y", "flathub", app)
+
+
+def kanata():
+    target = BIN / "kanata"
+    if not target.exists():
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "kanata.zip"
+            run("curl", "-fsSL", "--retry", "3", "-o", archive,
+                "https://github.com/jtroo/kanata/releases/download/v1.13.0/linux-binaries-x64.zip")
+            if not opts.dry_run:
+                if hashlib.sha256(archive.read_bytes()).hexdigest() != "8b8ac0345bf2d4376b41366e4aa6b93dee6ff3af0d98f7a0848941440ecde6ef":
+                    raise RuntimeError("Kanata archive checksum mismatch")
+                with zipfile.ZipFile(archive) as z:
+                    z.extract("kanata_linux_x64", tmp)
+            run("install", "-Dm755", Path(tmp) / "kanata_linux_x64", target)
+    run("sudo", "groupadd", "-f", "uinput")
+    run("sudo", "usermod", "-aG", "input,uinput", getpass.getuser())
+    system_file("/etc/udev/rules.d/99-uinput.rules",
+                'KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"')
+    system_file("/etc/modules-load.d/uinput.conf", "uinput")
+    run("sudo", "modprobe", "uinput")
+    run("sudo", "udevadm", "control", "--reload-rules")
+    run("sudo", "udevadm", "trigger", "--sysname-match=uinput")
+    now = ["--now"] if {"input", "uinput"} <= set(output("id", "-nG").split()) else []
+    run("systemctl", "--user", "enable", *now, "kanata.service")
+
+
+def docker():
+    if not shutil.which("dockerd-rootless-setuptool.sh"):
+        if not Path("/etc/yum.repos.d/docker-ce.repo").exists():
+            run("sudo", "dnf", "config-manager", "addrepo", "--from-repofile",
+                "https://download.docker.com/linux/fedora/docker-ce.repo")
+        run("sudo", "dnf", "install", "-y", "docker-ce", "docker-ce-cli", "containerd.io",
+            "docker-buildx-plugin", "docker-ce-rootless-extras")
+    if not (HOME / ".config/systemd/user/docker.service").exists():
+        run("dockerd-rootless-setuptool.sh", "install")
+    run("systemctl", "--user", "enable", "--now", "docker.service")
+    if all(shutil.which(tool) for tool in ("claude", "codex")):
+        run(BIN / "agent-proxied", "--setup-docker")
+    else:
+        print("Agent images deferred. Install Claude and Codex, then rerun with --docker.")
+    if (BIN / "xray").is_file() and (HOME / ".config/claude-pinned/config.json").is_file():
+        run("systemctl", "--user", "enable", "claude-xray-proxy.service")
+
+
+def spectacle():
+    if opts.dry_run:
+        run(BIN / "spectacle-warm", "install")
+        return
+    if output("rpm", "-q", "--qf", "%{VERSION}", "spectacle") != "6.8.4":
+        print("Keeping system Spectacle. The resident patch requires 6.8.4.")
+        return
+    stamp = STATE / "spectacle-build"
+    parts = sorted(p for p in (ROOT / ".local/share/spectacle-warm").rglob("*") if p.is_file()) + [ROOT / ".local/bin/spectacle-warm"]
+    digest = hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
+    override = HOME / ".config/systemd/user/app-org.kde.spectacle.service.d/local-build.conf"
+    if (stamp.exists() and stamp.read_text() == digest and override.exists()
+            and (HOME / ".local/libexec/spectacle-warm/spectacle").is_file()):
+        print("Resident Spectacle already installed.")
+        return
+    run(BIN / "spectacle-warm", "install")
+    STATE.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(digest)
+
+
+def main():
+    os.chdir(ROOT)
+    if ROOT != HOME / ".dotfiles":
+        raise RuntimeError("Clone into ~/.dotfiles and run as the desktop user")
+    os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
+    branch = output("git", "branch", "--show-current")
+    print("Checkout", branch)
+    print("The tracked Codex config enables full access. Existing file conflicts are backed up.")
+    if not opts.links_only and not shutil.which("stow"):
+        run("sudo", "dnf", "install", "-y", "stow")
+    links()
+    if opts.links_only:
+        return
+    run("sudo", "dnf", "install", "-y", *PACKAGES, *opts.rpm)
+    # The tomain alias commits via a separate checkout of main.
+    worktree = HOME / ".dotfiles-main"
+    if branch != "main" and not worktree.exists() and sp.run(
+        ["git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"]
+    ).returncode == 0:
+        run("git", "worktree", "add", worktree, "main")
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "enable", "--now", "clip-bridge.service", "bt-duo-combine.service")
+    run("nvim", "--headless", "+Lazy! restore", "+qa")
+    apps()
+    if opts.full or opts.kanata:
+        kanata()
+    if opts.full or opts.docker:
+        docker()
+    if not opts.stock_spectacle:
+        spectacle()
+    print("Sign out and back in after installation. Personal accounts and proxy secrets stay local.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
+    parser.add_argument("--links-only", action="store_true", help="only link configs using existing GNU Stow")
+    parser.add_argument("--full", action="store_true", help="also configure Kanata input access and rootless Docker")
+    parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
+    parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
+    parser.add_argument("--stock-spectacle", action="store_true", help="skip the custom build")
+    parser.add_argument("--rpm", action="append", type=Path, default=[], help="additional trusted local RPM, repeatable")
+    opts = parser.parse_args()
+    opts.rpm = [p.resolve(strict=True) for p in opts.rpm]
+    try:
+        main()
+    except (OSError, RuntimeError, sp.CalledProcessError) as error:
+        sys.exit(f"Setup stopped. {error}")

@@ -3,3 +3,5 @@
 ^/\.stow-local-ignore$
 ^/README.*
 ^/tests($|/)
+^/setup$
+^/AGENTS\.md$

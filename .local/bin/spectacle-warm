@@ -4,6 +4,8 @@ set -euo pipefail
 data="$(dirname "$(realpath "$0")")/../share/spectacle-warm"
 unit=app-org.kde.spectacle.service
 drop="$HOME/.config/systemd/user/$unit.d"
+overrides="$data/service/.config/systemd/user/$unit.d"
+service_links=(stow --no-folding --dir "$data" --target "$HOME")
 desktop="$HOME/.local/share/applications/org.kde.spectacle.desktop"
 bin="$HOME/.local/libexec/spectacle-warm/spectacle"
 version=6.8.4
@@ -37,10 +39,10 @@ check_files() {
     if [[ -e $desktop ]] && ! grep -Fxq "Exec=$bin" "$desktop"; then
         echo "Unmanaged desktop entry at $desktop" >&2; exit 1
     fi
-    if [[ -e $drop/local-build.conf ]] && ! grep -Fxq "ExecStart=$bin --dbus" "$drop/local-build.conf"; then
+    if [[ -e $drop/local-build.conf && ! $drop/local-build.conf -ef $overrides/local-build.conf ]] && ! grep -Fxq "ExecStart=$bin --dbus" "$drop/local-build.conf"; then
         echo "Unmanaged service override in $drop" >&2; exit 1
     fi
-    if [[ -e $drop/keep-ready.conf ]] && ! cmp -s "$drop/keep-ready.conf" "$data/keep-ready.conf"; then
+    if [[ -e $drop/keep-ready.conf ]] && ! cmp -s "$drop/keep-ready.conf" "$overrides/keep-ready.conf"; then
         echo "Different keep-ready.conf in $drop" >&2; exit 1
     fi
 }
@@ -56,13 +58,19 @@ case ${1:-} in
         mkdir -p "$drop" "$(dirname "$desktop")"
         # KWin checks the executable against the desktop entry on Wayland.
         sed "s|^Exec=/usr/bin/spectacle|Exec=$bin|" /usr/share/applications/org.kde.spectacle.desktop > "$desktop"
-        cp "$data/keep-ready.conf" "$drop/"
-        printf '[Service]\nExecStart=\nExecStart=%s --dbus\n' "$bin" > "$drop/local-build.conf"
+        # Migrate the two matching files written by the original installer.
+        for conf in local-build.conf keep-ready.conf; do
+            if [[ -f $drop/$conf && ! -L $drop/$conf ]]; then
+                mv --backup=numbered "$drop/$conf" "$drop/$conf.pre-stow"
+            fi
+        done
+        "${service_links[@]}" service
         systemctl --user add-wants plasma-workspace.target "$unit"
         ;;
     restore)
         check_files
-        rm -f "$desktop" "$drop/local-build.conf" "$drop/keep-ready.conf"
+        "${service_links[@]}" --delete service
+        rm -f "$desktop"
         rm -f "$HOME/.config/systemd/user/plasma-workspace.target.wants/$unit"
         ;;
     *) echo "Usage: spectacle-warm {check|install|restore}" >&2; exit 2 ;;

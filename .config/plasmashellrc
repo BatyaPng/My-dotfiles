@@ -1,0 +1,6 @@
+[PlasmaViews][Panel 27]
+floating=1
+shell=org.kde.plasma.desktop
+
+[PlasmaViews][Panel 27][Defaults]
+thickness=50
