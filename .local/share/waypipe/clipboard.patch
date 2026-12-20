@@ -1,0 +1,68 @@
+--- a/src/mainloop.rs
++++ b/src/mainloop.rs
+@@ -4658,7 +4658,33 @@
+     let mut _vulkan_wait_thread_shutdown: Option<VulkanWaitThreadShutdown> = None;
+     let mut vulkan_wait_pipe_r: Option<OwnedFd> = None;
+
++    // Clipboard readers may disconnect after receive + sync, then read the
++    // pipe to EOF. The pipe has a lifetime independent of the Wayland socket.
++    let mut pipe_deadline: Option<std::time::Instant> = None;
+     while from_chan.state != DirectionState::Off || from_way.state != DirectionState::Off {
++        let mut pipe_timeout = None;
++        if let Some(deadline) = pipe_deadline {
++            // Process channel packets for the pipe, but never queue writes
++            // to the disconnected client or stall on its protocol messages.
++            from_chan.output.start = 0;
++            from_chan.output.len = 0;
++            from_chan.output.fds.clear();
++            let pending = glob.pipes.iter().any(|p| match &p.borrow().data {
++                ShadowFdVariant::Pipe(data) => !data.program_closed
++                    && matches!(&data.buf, ShadowFdPipeBuffer::ReadFromChannel(_)),
++                _ => false,
++            });
++            let left = deadline.saturating_duration_since(std::time::Instant::now());
++            if !pending || left.is_zero() || from_chan.state == DirectionState::Off {
++                from_chan.state = DirectionState::Off;
++                pipe_deadline = None;
++                if from_way.state == DirectionState::Off {
++                    break;
++                }
++            } else {
++                pipe_timeout = Some(time::TimeSpec::from_duration(left));
++            }
++        }
+         let has_chan_output =
+             has_from_way_output(&from_way.output) && from_way.state != DirectionState::Off;
+         let has_way_output =
+@@ -4928,7 +4954,7 @@
+             if work_to_do_now {
+                 Some(zero_timeout)
+             } else {
+-                None
++                pipe_timeout
+             },
+             Some(*pollmask),
+         );
+@@ -5033,11 +5059,17 @@
+
+         /* Process EOFs */
+         if prog_read_eof || prog_write_eof {
+-            /* In either case, no more data can be sent to the program,
+-             * and there is no point in updating FDs -- not even pipes.
+-             * As the compositor might have learned about the Wayland connection
+-             * closure already, we can safely behave as if this was the case. */
+-            from_chan.state = DirectionState::Off;
++            if !glob.on_display_side && from_chan.state == DirectionState::On
++                && !glob.pipes.is_empty()
++            {
++                // Bound the lifetime of abandoned transfers even if the
++                // clipboard owner never closes its end of the pipe.
++                pipe_deadline.get_or_insert_with(|| {
++                    std::time::Instant::now() + std::time::Duration::from_secs(30)
++                });
++            } else {
++                from_chan.state = DirectionState::Off;
++            }
+         }
+         if chan_read_eof || chan_write_eof {
+             /* Same reasoning as for the program. */

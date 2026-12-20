@@ -23,8 +23,8 @@ neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
 socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
 
 
-FEDORA_PLASMA = "dolphin wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
-MINT_PLASMA = "plasma-desktop kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin".split()
+FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
+MINT_PLASMA = "plasma-desktop waypipe kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin".split()
 MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
 neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
 alacritty mpv flatpak bubblewrap""".split()
@@ -38,10 +38,10 @@ def excluded(name):
     return False
 
 
-def run(*args, data=None):
+def run(*args, data=None, cwd=None):
     print("+", shlex.join(map(str, args)), flush=True)
     if not opts.dry_run:
-        sp.run(args, input=data, text=True, check=True)
+        sp.run(args, input=data, text=True, check=True, cwd=cwd)
 
 
 def output(*args):
@@ -167,6 +167,52 @@ def docker():
         run("systemctl", "--user", "enable", "claude-xray-proxy.service")
 
 
+def waypipe(installer, fedora):
+    patch = HOME / ".local/share/waypipe/clipboard.patch"
+    target = BIN / "waypipe-clipboard"
+    link = BIN / "waypipe"
+    stamp = STATE / "waypipe-build"
+    sha = "e75e4bb5471e6f413aae1e00b0abddf02ec9f1f56db31d4c50535436c4e7282d"
+    url = "https://mirror.math.princeton.edu/pub/ubuntu/pool/universe/w/waypipe/waypipe_0.11.0.orig.tar.bz2"
+    deps = ("rust pkgconf-pkg-config bindgen-cli clang-devel lz4-devel libzstd-devel "
+            "xxhash-devel mesa-libgbm-devel vulkan-headers libavcodec-free-devel libavutil-free-devel"
+            if fedora else
+            "rustc pkg-config bindgen libclang-dev liblz4-dev libzstd-dev libxxhash-dev "
+            "libgbm-dev libvulkan-dev libavcodec-dev libavutil-dev")
+    if not opts.dry_run:
+        digest = hashlib.sha256(sha.encode() + patch.read_bytes()).hexdigest()
+    if opts.dry_run or not (stamp.is_file() and stamp.read_text() == digest and target.is_file()):
+        run(*installer, "cargo", "clang", "glslc", "bzip2", *deps.split())
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "source.tar.bz2"
+            src = Path(tmp) / "waypipe-v0.11.0"
+            run("curl", "-fsSL", "--retry", "3", "-o", archive, url)
+            if not opts.dry_run and hashlib.sha256(archive.read_bytes()).hexdigest() != sha:
+                raise RuntimeError("Waypipe archive checksum mismatch")
+            run("tar", "-xjf", archive, "-C", tmp)
+            run("git", "apply", patch, cwd=src)
+            run("cargo", "build", "--locked", "--release", "--bin", "waypipe", cwd=src)
+            run("cargo", "test", "--locked", "--release", "--bin", "waypipe", cwd=src)
+            if opts.dry_run:
+                print("Install patched Waypipe at", target)
+                return
+            binary = src / os.environ.get("CARGO_TARGET_DIR", "target") / "release/waypipe"
+            run(binary, "--version")
+            BIN.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=BIN) as stage:
+                staged = Path(stage) / "waypipe"
+                run("install", "-m755", binary, staged)
+                staged.replace(target)
+            STATE.mkdir(parents=True, exist_ok=True)
+            stamp.write_text(digest)
+    else:
+        print("Patched Waypipe already installed.")
+    if not link.exists() and not link.is_symlink():
+        link.symlink_to(target.name)
+    elif link.resolve() != target:
+        print("Existing waypipe preserved. Use waypipe --remote-bin waypipe-clipboard ssh HOST.")
+
+
 def spectacle():
     if opts.dry_run:
         run(BIN / "spectacle-warm", "install")
@@ -216,6 +262,8 @@ def deploy(os_id, branch):
         run(*installer, *packages)
     else:
         run(*installer, *FEDORA, *(FEDORA_PLASMA if plasma else []), *opts.rpm)
+    if opts.waypipe_server:
+        waypipe(installer, fedora)
     setup_user(branch, fedora, plasma, custom_capture)
 
 
@@ -263,6 +311,7 @@ if __name__ == "__main__":
     parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
     parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
     parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
+    parser.add_argument("--waypipe-server", action="store_true", help="build Waypipe with the clipboard fix on the SSH host")
     parser.add_argument("--stock-spectacle", action="store_true", help="skip the custom build")
     parser.add_argument("--rpm", action="append", type=Path, default=[], help="additional trusted local RPM, repeatable")
     parser.add_argument("--preview-os", choices=["linuxmint", "fedora"], help="simulate another OS with --dry-run")

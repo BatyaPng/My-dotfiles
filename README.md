@@ -326,6 +326,56 @@ The picker starts the service when activating a profile. Use
 Normal launches run only local preflight checks. Set `PROXY_PORT` to use
 another local proxy for a legacy launch or a diagnostic report.
 
+## Wayland over SSH
+
+The Plasma setup installs the distribution's Waypipe package on Fedora and
+Mint. With Waypipe on both machines, run `waypipe ssh HOST` for native Wayland
+applications. Use `waypipe ssh -x HOST` to explicitly disable X11 forwarding
+or `waypipe ssh -Y HOST` to also run trusted X11 clients. Only connect to
+trusted hosts. Start applications in the new shell so they inherit its
+`WAYLAND_DISPLAY`. Existing tmux panes can retain a previous display.
+
+### Clipboard fix for the SSH host
+
+Waypipe 0.11.0 can return an empty PNG when a client such as Codex disconnects
+from Wayland after requesting the clipboard, then reads the transfer pipe.
+The [server patch](.local/share/waypipe/clipboard.patch) keeps receiving pipe
+data for up to 30 seconds after disconnect. Native Wayland transfers work
+without the X11 clipboard bridge. The local client can stay stock.
+
+On the SSH host, run one command from `~/.dotfiles` on Fedora or Mint.
+
+```sh
+./setup --waypipe-server
+```
+
+Stow links the patch. Setup installs build dependencies, verifies the source
+archive, applies the patch and runs Cargo's release build and tests. Rerunning
+setup with this flag skips the build when the source and patch are unchanged.
+The build requires FFmpeg 7.1+ and bindgen 0.70+.
+
+Setup installs `~/.local/bin/waypipe-clipboard` and links `~/.local/bin/waypipe`
+only if that path is free. Ensure the remote SSH shell includes
+`~/.local/bin` in PATH. To select the patched binary explicitly, run
+`waypipe --remote-bin waypipe-clipboard ssh -x HOST` locally. To bypass it,
+use `waypipe --remote-bin /usr/bin/waypipe ssh -x HOST` if installed.
+
+To check the fix, copy a screenshot locally and paste it into Codex in the
+forwarded shell. For a byte comparison, build the small reader on the host
+from the repository root with Wayland development headers and wayland-protocols
+installed.
+
+```sh
+xml=$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/ext-data-control/ext-data-control-v1.xml
+tmp=$(mktemp -d)
+wayland-scanner client-header "$xml" "$tmp/dc.h"
+wayland-scanner private-code "$xml" "$tmp/dc.c"
+cc -I"$tmp" tests/waypipe-read-png.c "$tmp/dc.c" -lwayland-client -o "$tmp/read-png"
+"$tmp/read-png" | sha256sum
+```
+
+Compare with `wl-paste -nt image/png | sha256sum` on the local machine.
+
 ## Clipboard on the SSH host
 
 For incoming `ssh -Y` sessions, Bash saves the latest forwarded display in

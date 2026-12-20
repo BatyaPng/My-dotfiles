@@ -66,6 +66,7 @@ class SetupTest(unittest.TestCase):
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
         plan = self.deploy("--dry-run", "--full", "--preview-os", "fedora")
         self.assertIn("spectacle-warm install", plan)
+        self.assertIn("waypipe", plan)
         self.assertIn("kanata.service", plan)
         self.assertIn("docker.service", plan)
         self.assertEqual(set(self.home.iterdir()), before)
@@ -75,7 +76,7 @@ class SetupTest(unittest.TestCase):
         ignore = self.repo / ".stow-local-ignore"
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
         plan = self.deploy("--dry-run", "--full", "--preview-os", "linuxmint")
-        for required in ("apt-get install", "plasma-desktop", "kwin-wayland", "kde-spectacle"):
+        for required in ("apt-get install", "plasma-desktop", "kwin-wayland", "kde-spectacle", "waypipe"):
             self.assertIn(required, plan)
         for forbidden in ("dnf", "rpm", "spectacle-warm", "clip-bridge.service", "bt-duo-combine.service"):
             self.assertNotIn(forbidden, plan)
@@ -97,6 +98,20 @@ class SetupTest(unittest.TestCase):
         self.assertFalse(local.is_symlink())
         self.assertEqual(local.read_text(), "local")
         self.assertFalse((self.home / ".local/state/dotfiles").exists())
+
+    def test_waypipe_server(self):
+        patch = Path(".local/share/waypipe/clipboard.patch")
+        (self.repo / patch).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / patch, self.repo / patch)
+        for distro, dep in (("linuxmint", "libgbm-dev"), ("fedora", "mesa-libgbm-devel")):
+            plan = self.deploy("--dry-run", "--preview-os", distro, "--waypipe-server")
+            for required in (dep, "git apply", "cargo test", "waypipe-clipboard"):
+                self.assertIn(required, plan)
+            self.assertNotIn("cargo build", self.deploy("--dry-run", "--preview-os", distro))
+        self.deploy("--links-only")
+        self.deploy("--links-only")
+        self.assertEqual((self.home / patch).resolve(), self.repo / patch)
+        self.assertFalse((self.home / ".local/bin/waypipe").exists())
 
     def test_preview_cannot_install(self):
         with self.assertRaises(subprocess.CalledProcessError):
