@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Apply only portable keys, preserving device IDs, activities and session state.
+set -eu
+write() {
+    kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"
+}
+write kdeglobals KDE AnimationDurationFactor 0
+write kdeglobals KDE contrast 4
+write kdeglobals KDE frameContrast 0.2
+if [[ -d /usr/share/plasma/look-and-feel/org.fedoraproject.fedoradark.desktop ]]; then
+    write kdeglobals KDE LookAndFeelPackage org.fedoraproject.fedoradark.desktop
+fi
+write kxkbrc Layout LayoutList ru,us
+write kxkbrc Layout DisplayNames ,
+write kxkbrc Layout VariantList ,
+write kxkbrc Layout Use true
+write plasma-localerc Formats LANG en_US.UTF-8
+# Panel 27 belongs to the layout shipped in this repo.
+if [[ $(kreadconfig6 --file plasma-org.kde.plasma.desktop-appletsrc --group Containments --group 27 --key plugin) == org.kde.panel ]]; then
+    kwriteconfig6 --file plasmashellrc --group PlasmaViews --group 'Panel 27' --key floating 1
+    kwriteconfig6 --file plasmashellrc --group PlasmaViews --group 'Panel 27' --group Defaults --key thickness 50
+fi

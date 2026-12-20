@@ -1,0 +1,192 @@
+--- a/src/Main.cpp
++++ b/src/Main.cpp
+@@ -111,7 +111,11 @@
+     QObject::connect(&service, &KDBusService::activateActionRequested, spectacleCore, &SpectacleCore::activateAction);
+
+     QObject::connect(&app, &QCoreApplication::aboutToQuit, Settings::self(), &Settings::save);
+-    QObject::connect(spectacleCore, &SpectacleCore::allDone, &app, &QCoreApplication::quit, Qt::QueuedConnection);
++    QObject::connect(spectacleCore, &SpectacleCore::allDone, &app, [spectacleCore] {
++        if (!spectacleCore->finishRegion()) {
++            QCoreApplication::quit();
++        }
++    }, Qt::QueuedConnection);
+
+     // create the dbus connections
+     SpectacleDBusAdapter *dbusAdapter = new SpectacleDBusAdapter(spectacleCore);
+@@ -137,5 +141,8 @@
+     // fire it up
+     spectacleCore->activate(app.arguments(), QDir::currentPath());
+
++    if (commandLineParser.isSet(CommandLineOptions::self()->dbus)) {
++        spectacleCore->prepareRegion();
++    }
+     return app.exec();
+ }
+--- a/src/SpectacleCore.cpp
++++ b/src/SpectacleCore.cpp
+@@ -225,7 +225,13 @@
+         m_annotationDocument->setBaseImage(image);
+         setExportImage(image);
+         ExportManager::instance()->updateTimestamp();
+-        initCaptureWindows(CaptureWindow::Image);
++        if (m_regionActive && m_captureWindows.size() == 1 && qApp->screens().size() == 1
++            && m_captureWindows.front()->screenToFollow() == qApp->primaryScreen()
++            && m_captureWindows.front()->property("preparedOverlay").toBool()) {
++            m_captureWindows.front()->setProperty("preparedOverlay", false);
++        } else {
++            initCaptureWindows(CaptureWindow::Image);
++        }
+         SpectacleWindow::setTitleForAll(SpectacleWindow::Unsaved);
+         SpectacleWindow::setVisibilityForAll(QWindow::FullScreen);
+         // SelectionEditor::reset has to be delayed until after all the DPRs are correct on Wayland.
+@@ -492,6 +498,9 @@
+                 }
+             } else {
+                 doNotify(ScreenCapture::Screenshot, actions, url);
++                if (m_regionActive && !m_videoMode && !m_quitAfterOcr && !actions.testFlag(ExportManager::CopyPath)) {
++                    finishRegion();
++                }
+             }
+             return;
+         }
+@@ -903,6 +912,7 @@
+         finishRecording();
+         return;
+     }
++    setRegionActive(false);
+     if (!workingDirectory.isEmpty()) {
+         QDir::setCurrent(workingDirectory);
+     }
+@@ -1182,6 +1192,9 @@
+
+ void SpectacleCore::takeNewScreenshot(ImagePlatform::GrabMode grabMode, int timeout, bool includePointer, bool includeDecorations, bool includeWindowShadow)
+ {
++    if (grabMode != ImagePlatform::PerScreenImageNative) {
++        setRegionActive(false);
++    }
+     // Clear when a new screenshot is taken to avoid overwriting
+     // the previous file with a completely unrelated image.
+     m_editExistingUrl.clear();
+@@ -1506,6 +1519,7 @@
+ {
+     if (m_engine == nullptr) {
+         m_engine = std::make_unique<QQmlEngine>(this);
++        connect(m_engine.get(), &QQmlEngine::quit, qApp, &QCoreApplication::quit, Qt::QueuedConnection);
+         m_engine->rootContext()->setContextObject(new KLocalizedQmlContext(m_engine.get()));
+     }
+     return m_engine.get();
+@@ -1563,6 +1577,7 @@
+
+ void SpectacleCore::startRecording(VideoPlatform::RecordingMode mode, bool withPointer)
+ {
++    setRegionActive(false);
+     if (m_videoPlatform->isRecording() || mode == VideoPlatform::NoRecordingModes) {
+         return;
+     }
+@@ -1640,9 +1655,62 @@
+     return KFormat().formatDuration(milliseconds, options);
+ }
+
++void SpectacleCore::prepareRegion()
++{
++    m_resident = true;
++    // Prepare a clean, hidden overlay. Never reuse a surface containing a screenshot.
++    if (isGuiNull() && !m_videoMode && qApp->screens().size() == 1) {
++        QQuickWindow::setDefaultAlphaBuffer(true);
++        m_captureWindows.emplace_back(CaptureWindow::makeUnique(CaptureWindow::Image, qApp->primaryScreen(), getQmlEngine()));
++        m_captureWindows.front()->setProperty("preparedOverlay", true);
++    }
++}
++
++void SpectacleCore::setRegionActive(bool active)
++{
++    if (!active && !m_captureWindows.empty() && m_captureWindows.front()->property("preparedOverlay").toBool()) {
++        deleteWindows();
++    }
++    if (active == m_regionActive) {
++        return;
++    }
++    m_regionActive = active;
++    qApp->setQuitOnLastWindowClosed(!active);
++    QCoreApplication::setQuitLockEnabled(!active);
++}
++
++bool SpectacleCore::finishRegion()
++{
++    if (!m_regionActive || m_videoMode || m_ocrExportInProgress || m_quitAfterOcr) {
++        return false;
++    }
++    SpectacleWindow::setVisibilityForAll(QWindow::Hidden);
++    deleteWindows();
++    m_delayAnimation->stop();
++    m_annotationDocument->clearAnnotations();
++    QImage blank(1, 1, QImage::Format_ARGB32_Premultiplied);
++    blank.fill(Qt::transparent);
++    m_annotationDocument->setBaseImage(blank);
++    setExportImage(QImage());
++    m_returnToViewer = false;
++    m_editExistingUrl.clear();
++    m_outputUrl.clear();
++    InlineMessageModel::instance()->clear();
++    if (Settings::rememberSelectionRect() != Settings::EnumRememberSelectionRect::Always) {
++        SelectionEditor::instance()->selection()->setRect(QRectF());
++    }
++    Settings::self()->save();
++    QTimer::singleShot(0, this, [this] {
++        if (m_regionActive) prepareRegion();
++    });
++    return true;
++}
++
+ void SpectacleCore::activateAction(const QString &actionName, const QVariant &parameter)
+ {
+     Q_UNUSED(parameter)
++    setRegionActive(m_resident && !m_videoPlatform->isRecording()
++                    && actionName == ShortcutActions::self()->regionAction()->objectName());
+     m_startMode = StartMode::DBus;
+     if (m_videoPlatform->isRecording()) {
+         // BUG: https://bugs.kde.org/show_bug.cgi?id=481471
+--- a/src/SpectacleCore.h
++++ b/src/SpectacleCore.h
+@@ -94,6 +94,8 @@
+
+     ExportManager::Actions autoExportActions() const;
+
++    void prepareRegion();
++    bool finishRegion();
+     void activateAction(const QString &actionName, const QVariant &parameter);
+
+     static SpectacleCore *create(QQmlEngine *engine, QJSEngine *)
+@@ -136,6 +138,9 @@
+     void ocrStatusChanged();
+
+ private:
++    bool m_resident = false;
++    bool m_regionActive = false;
++    void setRegionActive(bool active);
+     explicit SpectacleCore(QObject *parent = nullptr);
+
+     enum class ScreenCapture {
+--- a/src/ExportManager.cpp
++++ b/src/ExportManager.cpp
+@@ -792,8 +792,8 @@
+
+ void ExportManager::scanQRCode()
+ {
+-    auto scan = [this] {
+-        const auto result = Prison::ImageScanner::scan(ExportManager::instance()->image());
++    auto scan = [this, snapshot = image()] {
++        const auto result = Prison::ImageScanner::scan(snapshot);
+
+         if (result.hasText()) {
+             Q_EMIT qrCodeScanned(result.text());
+--- a/src/Gui/SpectacleWindow.cpp
++++ b/src/Gui/SpectacleWindow.cpp
+@@ -38,7 +38,6 @@
+ {
+     s_spectacleWindowInstances.append(this);
+
+-    connect(engine, &QQmlEngine::quit, QCoreApplication::instance(), &QCoreApplication::quit, Qt::QueuedConnection);
+     connect(this, &QQuickView::statusChanged, this, [](QQuickView::Status status){
+         if (status == QQuickView::Error) {
+             QCoreApplication::quit();

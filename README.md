@@ -111,6 +111,32 @@ unzip -o /tmp/kanata.zip kanata_linux_x64 -d /tmp && install -Dm755 /tmp/kanata_
 systemctl --user enable --now kanata
 ```
 
+## KDE Plasma and Spectacle on Fedora 44
+
+After `stow .`, run the following commands in a Plasma session. Both are optional.
+
+```sh
+kde-preferences
+spectacle-warm check
+spectacle-warm install
+```
+
+`kde-preferences` writes selected keys with KConfig. It sets the RU/US
+layouts, US English locale, Fedora Dark look and feel when available, zero
+animation duration, contrast and panel 27 settings. Log out and back in
+to pick up the changes. The stowed shortcuts use Meta+Space for layouts
+and Meta+Shift+S for a rectangular screenshot.
+
+`spectacle-warm check` verifies the upstream archive and tests the patch.
+Installation requires Fedora's Spectacle 6.8.4, Git, curl, tar, xz and
+rootless Podman. The build runs in a disposable Fedora 44 container.
+The user service starts with Plasma and prepares a hidden selection
+window on single-screen setups. The system RPM stays installed.
+
+Run `spectacle-warm restore` to remove the user overrides and return to
+on-demand activation. The local binary does not track RPM updates.
+Restore before upgrading Spectacle and review the patch for the new version.
+
 ## Clipboard bridge (Wayland machines)
 
 KWin syncs the X11 and Wayland clipboards only while an X11 window has focus,

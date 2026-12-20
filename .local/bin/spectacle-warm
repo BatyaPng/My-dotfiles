@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+data="$(dirname "$(realpath "$0")")/../share/spectacle-warm"
+unit=app-org.kde.spectacle.service
+drop="$HOME/.config/systemd/user/$unit.d"
+desktop="$HOME/.local/share/applications/org.kde.spectacle.desktop"
+bin="$HOME/.local/libexec/spectacle-warm/spectacle"
+version=6.8.4
+sha=4418a8b7e0fafcbf3360c9d431804be812abb22ee6f3e5eacba94c5a611db419
+
+build() (
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    cd "$work"
+    curl -fLSs --retry 3 "https://download.kde.org/stable/plasma/$version/spectacle-$version.tar.xz" -o src.tar.xz
+    echo "$sha  src.tar.xz" | sha256sum -c -
+    tar -xf src.tar.xz --strip-components=1
+    git apply "$data/resident.patch"
+    if [[ ${1:-} == check ]]; then exit 0; fi
+    # Use the host network for machines with a localhost package proxy.
+    read -ra packages < "$data/packages"
+    podman run --rm --network=host -v "$work:/work:Z" -w /work registry.fedoraproject.org/fedora:44 \
+        bash -ec '
+            dnf -y --setopt=install_weak_deps=False --setopt=max_parallel_downloads=15 install "$@"
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+            ninja -C build -j7 spectacle
+        ' bash "${packages[@]}"
+    mkdir -p "$(dirname "$bin")"
+    install -m755 build/bin/spectacle "$bin.next"
+    "$bin.next" --version
+    mv -f "$bin.next" "$bin"
+)
+
+check_files() {
+    if [[ -e $desktop ]] && ! grep -Fxq "Exec=$bin" "$desktop"; then
+        echo "Unmanaged desktop entry at $desktop" >&2; exit 1
+    fi
+    if [[ -e $drop/local-build.conf ]] && ! grep -Fxq "ExecStart=$bin --dbus" "$drop/local-build.conf"; then
+        echo "Unmanaged service override in $drop" >&2; exit 1
+    fi
+    if [[ -e $drop/keep-ready.conf ]] && ! cmp -s "$drop/keep-ready.conf" "$data/keep-ready.conf"; then
+        echo "Different keep-ready.conf in $drop" >&2; exit 1
+    fi
+}
+
+case ${1:-} in
+    check) build check; exit 0 ;;
+    install)
+        check_files
+        [[ $(rpm -q --qf '%{VERSION}' spectacle) == "$version" ]] || {
+            echo "This patch targets Fedora Spectacle $version" >&2; exit 1
+        }
+        build
+        mkdir -p "$drop" "$(dirname "$desktop")"
+        # KWin checks the executable against the desktop entry on Wayland.
+        sed "s|^Exec=/usr/bin/spectacle|Exec=$bin|" /usr/share/applications/org.kde.spectacle.desktop > "$desktop"
+        cp "$data/keep-ready.conf" "$drop/"
+        printf '[Service]\nExecStart=\nExecStart=%s --dbus\n' "$bin" > "$drop/local-build.conf"
+        systemctl --user add-wants plasma-workspace.target "$unit"
+        ;;
+    restore)
+        check_files
+        rm -f "$desktop" "$drop/local-build.conf" "$drop/keep-ready.conf"
+        rm -f "$HOME/.config/systemd/user/plasma-workspace.target.wants/$unit"
+        ;;
+    *) echo "Usage: spectacle-warm {check|install|restore}" >&2; exit 2 ;;
+esac
+kbuildsycoca6 --noincremental
+systemctl --user daemon-reload
+if [[ $1 == install ]]; then
+    systemctl --user restart "$unit"
+else
+    systemctl --user stop "$unit"
+fi
