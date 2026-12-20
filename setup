@@ -470,7 +470,7 @@ def install_packages(installer, packages):
     run(*installer, *packages)
 
 
-DESKTOP_UNITS = ("clip-bridge.service", "bt-duo-combine.service")
+DESKTOP_UNITS = ("bt-duo-combine.service",)
 MAIN_WORKTREE = HOME / ".dotfiles-main"
 
 
