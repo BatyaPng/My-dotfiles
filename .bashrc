@@ -1,3 +1,8 @@
+# >>> Baikal OpenCode PATH >>>
+if [ -r "$HOME/.config/opencode/env.sh" ]; then
+    . "$HOME/.config/opencode/env.sh"
+fi
+# <<< Baikal OpenCode PATH <<<
 # opencode (before the interactivity guard so login shells get it too)
 case ":${PATH-}:" in
   *":$HOME/.opencode/bin:"*) ;;
@@ -229,12 +234,6 @@ code() {
   command code "$@"
 }
 
-# Run agents in Docker when this launcher is installed.
-if [ -x ~/.local/bin/agent-proxied ]; then
-    alias claude='agent-proxied claude'
-    alias codex='agent-proxied codex'
-fi
-
 # rc dashboard (~/Work/run_compare): restart serve.py on 127.0.0.1:8765 and wait until it answers
 rc-serve() {
   [[ -f "$HOME/Work/run_compare/serve.py" ]] || { echo "Missing ~/Work/run_compare/serve.py" >&2; return 1; }
@@ -274,3 +273,7 @@ if [[ -n $SSH_CONNECTION && -n $DISPLAY ]] && ! _xdisp_alive "$DISPLAY"; then
     unset _xdisp_d _xdisp_n _xdisp_c
 fi
 unset -f _xdisp_alive
+
+# rc and davsh target the alma38 container (alma38 migration S5)
+export DAVSH_TARGET=alma38
+export PATH=$HOME/.local/opt/node/bin:$PATH

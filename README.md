@@ -128,7 +128,7 @@ inspects the session. `--links-only` skips live sync.
 ## Codex permissions and status line
 
 **Full access is enabled by default.** Stowing this config lets Codex run
-commands without sandbox restrictions or approval prompts in all projects.
+commands without sandbox restrictions. This branch leaves the approval policy unset.
 
 Stow maps `dot-codex/config.toml` to `~/.codex/config.toml` using
 `--dotfiles`. Keep the source in `dot-codex`. A `.codex/config.toml` here
@@ -254,14 +254,6 @@ devices are kept in `~/.local/state/bt-duo/excluded`, not in git.
 systemctl --user enable --now bt-duo-combine
 ```
 
-## Claude Code notifications in tmux
-
-`.claude/hooks/tmux_notify.sh` rings the bell on the Claude pane, so tmux
-marks its window in the status bar, and shows `Claude [win]: done` or the
-"needs input" text on every attached client. It needs `jq` and does nothing
-outside tmux. The `Stop` and `Notification` hooks that call it are in
-`.claude/settings.json`.
-
 ## Docker workflow for Claude Code, Codex and Firefox
 
 On Fedora, install the official Docker Engine packages and configure the
@@ -286,17 +278,17 @@ agent-proxied --tui
 ```
 
 Clone and push from your host terminal using your existing Git credentials.
-For an existing checkout, start at the `cd` step. Open a new interactive Bash
-shell for the `codex` and `claude` aliases, or call `agent-proxied codex`
-directly. Replace the example repository URL and feature branch name.
+For an existing checkout, start at the `cd` step. This branch runs Codex and
+Claude directly by default. Use `agent-proxied` for Docker sessions.
+Replace the example repository URL and feature branch name.
 
 ```sh
 mkdir -p ~/Work
 git clone git@github.com:OWNER/REPO.git ~/Work/my-project
 cd ~/Work/my-project
 git switch -c feature/my-change
-codex login --device-auth   # first Codex login
-codex                       # or: claude, then follow the login instructions
+agent-proxied codex login --device-auth   # first Codex login
+agent-proxied codex         # or: agent-proxied claude, then follow the login instructions
 git status --short
 git diff
 git add -p                  # use git add -- path/to/file for new files

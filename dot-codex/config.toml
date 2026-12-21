@@ -1,11 +1,18 @@
 sandbox_mode = "danger-full-access"
-approval_policy = "never"
+model = "gpt-6.2-astra"
+model_reasoning_effort = "medium"
+plan_mode_reasoning_effort = "low"
 
 [tui]
 # The built-in line is replaced by the codex-status provider below
 status_line = []
 status_line_provider = { server = "codex-status", tool = "statusline" }
 status_line_use_colors = true
+animations = false
+screen_reader_detection_done = true
+
+[notice]
+hide_rate_limit_model_nudge = true
 
 [features]
 tui_extensions_statusline = true

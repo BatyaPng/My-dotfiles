@@ -1,5 +1,4 @@
 #!/bin/bash
-[[ -n $SSH_CONNECTION ]] || exec /usr/bin/xclip "$@"
 # Send xclip to the X display of the latest `ssh -Y` login: tmux panes and long-running
 # Claude Code sessions keep a stale DISPLAY (:0 = this machine's own desktop).
 # Prefers the Unix-socket relay :(N+100) from x11-unix-relay, which also works inside

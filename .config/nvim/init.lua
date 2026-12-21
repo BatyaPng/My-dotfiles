@@ -1,8 +1,6 @@
 -- lazy packet manager
 require("config.lazy")
-if vim.env.SSH_CONNECTION and vim.fn.executable(vim.fn.expand("~/.local/bin/xclip")) == 1 then
-  require("config.clip_bridge")
-end
+require("config.clip_bridge")
 
 -- relative number
 vim.cmd('set number relativenumber')
