@@ -1,7 +1,7 @@
 sandbox_mode = "danger-full-access"
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "medium"
-plan_mode_reasoning_effort = "low"
+plan_mode_reasoning_effort = "high"
 
 [tui]
 # The built-in line is replaced by the codex-status provider below
@@ -10,6 +10,11 @@ status_line_provider = { server = "codex-status", tool = "statusline" }
 status_line_use_colors = true
 animations = false
 screen_reader_detection_done = true
+sidebar_width_percent = 59
+recap_2026_seen = true
+
+[tui.model_availability_nux]
+"gpt-6.1-sol" = 4
 
 [notice]
 hide_rate_limit_model_nudge = true
@@ -21,3 +26,9 @@ tui_extensions_statusline = true
 [mcp_servers.codex-status]
 command = "sh"
 args = ["-c", "exec python3 -u \"$HOME/.local/lib/codex-status/statusline.py\""]
+
+[projects."/home/baikal.int/o.berezin/.dotfiles"]
+trust_level = "trusted"
+
+[projects."/home/baikal.int/o.berezin/Study/drec-fpga-intro"]
+trust_level = "trusted"

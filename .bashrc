@@ -225,7 +225,8 @@ alias sudo='sudo '
 if command -v dnf >/dev/null; then
     alias dnf='dnf ${http_proxy:+--setopt=proxy=$http_proxy}'
 elif command -v apt >/dev/null; then
-    alias apt='apt ${http_proxy:+-o Acquire::http::Proxy=$http_proxy -o Acquire::https::Proxy=$http_proxy}'
+    # Mint's apt wrapper rejects proxy options before upgrade.
+    alias apt='${http_proxy:+/usr/bin/}apt ${http_proxy:+-o Acquire::http::Proxy="$http_proxy" -o Acquire::https::Proxy="$http_proxy"}'
 fi
 
 # VS Code: deploy the dotfiles config first if it changed (see ~/.local/bin/vscode-deploy)
@@ -277,3 +278,12 @@ unset -f _xdisp_alive
 # rc and davsh target the alma38 container (alma38 migration S5)
 export DAVSH_TARGET=alma38
 export PATH=$HOME/.local/opt/node/bin:$PATH
+# Lima BEGIN
+# Make sure iptables and mount.fuse3 are available
+PATH="$PATH:/usr/sbin:/sbin"
+export PATH
+# Lima END
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/baikal.int/o.berezin/.local/bin:$PATH"
