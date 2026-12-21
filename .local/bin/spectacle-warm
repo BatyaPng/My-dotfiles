@@ -34,6 +34,20 @@ compatible() {
     fi
 }
 
+# KDE bug 519651. Keep Ubuntu's clipboard timeout fix in this private build.
+private_guiaddons() {
+    [[ $ID == linuxmint ]] &&
+        [[ $(dpkg-query -W -f='${Version}' libkf6guiaddons6) == 6.24.0-0ubuntu1.1 ]]
+}
+
+prepare_guiaddons() {
+    curl -fLSs --retry 3 https://download.kde.org/stable/frameworks/6.24/kguiaddons-6.24.0.tar.xz -o gui.tar.xz
+    echo "c5e44b56739cbc67e1b6955edc9534f58288ca09d02f85eaae56db8347395eaf  gui.tar.xz" | sha256sum -c -
+    mkdir gui
+    tar -xf gui.tar.xz -C gui --strip-components=1
+    (cd gui && git apply "$data/kguiaddons-freeze.patch" "$data/kguiaddons-6.24.patch")
+}
+
 # Use APT's authenticated archives without installing development packages.
 mint_build() {
     local -a packages
@@ -49,7 +63,14 @@ mint_build() {
         --overlay-src /usr --overlay-src "$PWD/deps/usr" --ro-overlay /usr \
         --bind "$PWD" "$PWD" --tmpfs /var/tmp --setenv TMPDIR /var/tmp \
         --setenv HOME /var/tmp --chdir "$PWD" bash -ec '
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            extra=()
+            if [[ -d gui ]]; then
+                cmake -S gui -B gui-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                    -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF -DBUILD_PYTHON_BINDINGS=OFF
+                ninja -C gui-build -j6 KF6GuiAddons
+                extra=(-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON "-DCMAKE_INSTALL_RPATH=\$ORIGIN/lib")
+            fi
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${extra[@]}" \
                 -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
             ninja -C build -j6 spectacle
         '
@@ -63,6 +84,7 @@ build() (
     echo "$sha  src.tar.xz" | sha256sum -c -
     tar -xf src.tar.xz --strip-components=1
     git apply "$data/$patch"
+    if private_guiaddons; then prepare_guiaddons; fi
     if [[ ${1:-} == check ]]; then exit 0; fi
     if [[ $ID == linuxmint ]]; then
         mint_build
@@ -79,6 +101,12 @@ build() (
     fi
     mkdir -p "$(dirname "$bin")"
     install -m755 build/bin/spectacle "$bin.next"
+    local lib="${bin%/*}/lib/libKF6GuiAddons.so.6"
+    if [[ -d gui ]]; then
+        install -Dm755 gui-build/bin/libKF6GuiAddons.so.6 "$lib.next"
+        mv -f "$lib.next" "$lib"
+        ldd "$bin.next" | grep -F "=> $lib "
+    fi
     QT_QPA_PLATFORM=offscreen "$bin.next" --version
     mv -f "$bin.next" "$bin"
 )
@@ -97,6 +125,7 @@ check_files() {
 
 case ${1:-} in
     compatible) compatible; exit 0 ;;
+    private-guiaddons) private_guiaddons; exit 0 ;;
     check) build check; exit 0 ;;
     install)
         check_files
@@ -122,7 +151,7 @@ case ${1:-} in
         rm -f "$desktop"
         rm -f "$HOME/.config/systemd/user/plasma-workspace.target.wants/$unit"
         ;;
-    *) echo "Usage: spectacle-warm {compatible|check|install|restore}" >&2; exit 2 ;;
+    *) echo "Usage: spectacle-warm {compatible|private-guiaddons|check|install|restore}" >&2; exit 2 ;;
 esac
 XDG_MENU_PREFIX=plasma- kbuildsycoca6 --noincremental
 systemctl --user daemon-reload

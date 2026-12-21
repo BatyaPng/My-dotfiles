@@ -383,7 +383,10 @@ SPECTACLE_UNIT = "app-org.kde.spectacle.service"
 
 def spectacle_digest():
     parts = sorted(p for p in (ROOT / ".local/share/spectacle-warm").rglob("*") if p.is_file()) + [ROOT / ".local/bin/spectacle-warm"]
-    return hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
+    digest = hashlib.sha256(b"".join(p.read_bytes() for p in parts))
+    if succeeds(ROOT / ".local/bin/spectacle-warm", "private-guiaddons"):
+        digest.update(b"private-guiaddons")
+    return digest.hexdigest()
 
 
 def spectacle_ready(digest):
@@ -392,6 +395,9 @@ def spectacle_ready(digest):
     source = ROOT / ".local/share/spectacle-warm/service" / unit
     desktop = HOME / ".local/share/applications/org.kde.spectacle.desktop"
     wants = HOME / ".config/systemd/user/plasma-workspace.target.wants" / SPECTACLE_UNIT
+    if succeeds(ROOT / ".local/bin/spectacle-warm", "private-guiaddons"):
+        if not (binary.parent / "lib/libKF6GuiAddons.so.6").is_file():
+            return False
     return (built("spectacle", digest, binary) and wants.is_file()
             and desktop.is_file() and f"Exec={binary}" in desktop.read_text().splitlines()
             and all((HOME / unit / conf).resolve() == source / conf
