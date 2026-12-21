@@ -1,5 +1,4 @@
 [ActionPlugins][0]
-MiddleButton;NoModifier=org.kde.paste
 RightButton;NoModifier=org.kde.contextmenu
 
 [ActionPlugins][1]
@@ -24,7 +23,7 @@ DialogWidth=1920
 [Containments][26][General]
 changedPositions={}
 lastResolution=1920x1080
-positions={"1024x768":["1","9"],"1920x1080":["1","17"]}
+positions={"1024x768":["1","9"],"1920x1080":["1","5"]}
 sortMode=-1
 
 [Containments][26][Wallpaper][com.github.catsout.wallpaperEngineKde][General]
@@ -145,7 +144,7 @@ currentDetailsTab=details
 
 [Containments][27][Applets][32][Applets][49]
 immutability=1
-plugin=org.kde.plasma.weather
+plugin=org.kde.plasma.dwellclicker
 
 [Containments][27][Applets][32][Applets][50]
 immutability=1
