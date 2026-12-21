@@ -200,6 +200,31 @@ class SetupTest(unittest.TestCase):
         self.deploy("--links-only")
         self.assertTrue((self.home / ".config/spectaclerc").is_symlink())
 
+    def test_mint_resident_spectacle(self):
+        helper = self.repo / ".local/bin/spectacle-warm"
+        helper.parent.mkdir(parents=True)
+        helper.write_text('#!/bin/sh\ntest "$1" = compatible && test -f "$HOME/supported"\n')
+        helper.chmod(0o755)
+        self.fake_desktop("linuxmint")
+        args = ("--dry-run", "--preview-os", "linuxmint")
+        self.assertIn("spectacle-warm install", self.deploy(*args))
+        self.assertNotIn("spectacle-warm install", self.deploy(*args, "--stock-spectacle"))
+        self.deploy("--links-only")
+        self.deploy("--links-only")
+        self.assertEqual((self.home / ".local/bin/spectacle-warm").resolve(), helper)
+        self.assertEqual(self.review("", "--check").returncode, 0)
+        supported = self.home / "supported"
+        supported.touch()
+        plan = self.review("", "--check")
+        self.assertEqual(plan.returncode, 1)
+        self.assertIn("Build and enable resident Spectacle", plan.stdout)
+        supported.unlink()
+        override = self.home / ".config/systemd/user/app-org.kde.spectacle.service.d/local-build.conf"
+        override.parent.mkdir(parents=True)
+        override.touch()
+        self.assertIn("spectacle-warm restore", self.review("", "--check").stdout)
+        self.assertFalse((self.home / "sudo.log").exists())
+
     def test_shared_mint(self):
         ignore = self.repo / ".stow-local-ignore"
         if "# Desktop-specific" not in ignore.read_text():

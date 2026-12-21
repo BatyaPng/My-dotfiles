@@ -399,7 +399,7 @@ def spectacle_ready(digest):
 
 
 def compatible_spectacle():
-    return output("rpm", "-q", "--qf", "%{VERSION}", "spectacle") == "6.8.4"
+    return succeeds(ROOT / ".local/bin/spectacle-warm", "compatible")
 
 
 def spectacle():
@@ -407,7 +407,7 @@ def spectacle():
         run(BIN / "spectacle-warm", "install")
         return
     if not compatible_spectacle():
-        print("Keeping system Spectacle. The resident patch requires 6.8.4.")
+        print("Keeping system Spectacle. The installed version does not match the resident patch.")
         return
     stamp = STATE / "spectacle-build"
     digest = spectacle_digest()
@@ -665,9 +665,10 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
             yield f"Review {link} manually. Setup will preserve the existing file.", None
 
     if custom_capture:
-        if "spectacle" not in installed or compatible_spectacle():
+        package = "spectacle" if fedora else "kde-spectacle"
+        if package not in installed or compatible_spectacle():
             if not spectacle_ready(spectacle_digest()):
-                yield "Build and enable resident Spectacle if the installed RPM is version 6.8.4", spectacle
+                yield "Build and enable resident Spectacle if the installed version is supported", spectacle
             elif not succeeds("systemctl", "--user", "is-active", SPECTACLE_UNIT):
                 yield "Start Spectacle", partial(run, "systemctl", "--user", "start", SPECTACLE_UNIT)
         elif (HOME / ".config/systemd/user" / (SPECTACLE_UNIT + ".d/local-build.conf")).exists():
@@ -703,7 +704,8 @@ def deploy(os_id, branch):
     mint = os_id == "linuxmint"
     # Stow selects the desktop profile independently of the package manager.
     plasma = not excluded(".config/spectaclerc") and (ROOT / ".config/spectaclerc").is_file()
-    custom_capture = plasma and fedora and (ROOT / ".local/bin/spectacle-warm").is_file()
+    custom_capture = (plasma and (fedora or mint) and not excluded(".local/bin/spectacle-warm")
+                      and (ROOT / ".local/bin/spectacle-warm").is_file())
     print("Desktop profile", "Plasma" if plasma else "shared")
     if not opts.links_only and not (fedora or mint):
         raise RuntimeError(f"Unsupported OS {os_id}. Use --links-only with GNU Stow.")

@@ -28,7 +28,7 @@ The laptop, pc and work-pc branches enable their own Plasma settings. Keep machi
 Setup reads the OS from /etc/os-release. Linux Mint uses apt-get. The
 work-pc branch includes Plasma Wayland and distro Spectacle. It leaves
 the clipboard bridge and Bluetooth service disabled unless already enabled.
-Only Fedora builds the patched Spectacle. Mint skips DNF, RPM, Docker
+Both Plasma profiles support a local resident Spectacle build. Mint skips DNF, RPM, Docker
 setup and automatic input group changes. On Mint,
 use `./setup --dry-run` to inspect the plan. The installer needs Python 3.10+
 and Git. Older Mint releases can still run `stow .` with a compatible Stow.
@@ -47,7 +47,8 @@ repairs and check again. A clean system needs no confirmation.
 
 The check covers tracked Stow links, distribution packages, Flatpaks, VS Code
 extensions and the main worktree. Fedora also checks Neovim plugin revisions,
-and Fedora Plasma checks the desktop services and compatible Spectacle build.
+and Fedora Plasma checks the desktop services. Plasma profiles check the
+resident Spectacle build when the installed version is supported.
 Plasma profiles offer the patched Waypipe build even if the distribution
 package is present. The shared profile checks an existing patched installation.
 Kanata, Docker and local RPMs remain opt-in. Explicit install flags run the
@@ -202,27 +203,44 @@ unzip -o /tmp/kanata.zip kanata_linux_x64 -d /tmp && install -Dm755 /tmp/kanata_
 systemctl --user enable --now kanata
 ```
 
-## KDE Plasma and Spectacle on Fedora 44
+## Resident Spectacle on Plasma Wayland
 
-On the KDE device branch Stow links settings for RU/US layouts, US English locale, the Fedora
-Dark theme and disabled animations. Meta+Space switches layouts.
-Meta+Shift+S starts rectangular capture. The custom build is optional.
+On Linux Mint 27, keep the APT package `kde-spectacle` installed. The helper
+supports Spectacle 6.6.6 and handles the Debian epoch and package revision.
+It verifies the upstream archive and applies the matching patch. APT downloads
+build dependencies to a temporary directory. Bubblewrap overlays the extracted
+files on /usr for the build process. No development packages are installed
+on the host. Fedora 44 uses the separate 6.8.4 patch and rootless Podman.
 
-```sh
-spectacle-warm check
-spectacle-warm install
-```
+On Mint with `libkf6guiaddons6` version `6.24.0-0ubuntu1.1`, the helper also
+builds a private KGuiAddons library for the resident executable. It preserves
+[Ubuntu's clipboard freeze fix](https://github.com/KDE/kguiaddons/commit/5724d86b54bc)
+and backports [KDE bug 519651](https://github.com/KDE/kguiaddons/commit/fd4c6d1b7dfb).
+Keep the screenshot format set to PNG. Spectacle can then reuse the encoded
+bytes when a Wayland client requests the image. No global library paths change.
+After a distribution update, rerun `./setup`. A different KGuiAddons package
+revision triggers a rebuild using the system library when the Spectacle version
+is still supported. Check the active library with
+`ldd ~/.local/libexec/spectacle-warm/spectacle | grep GuiAddons`.
 
-`spectacle-warm check` verifies the upstream archive and tests the patch.
-Installation requires Fedora's Spectacle 6.8.4, Git, curl, tar, xz and
-rootless Podman. The installer activates the optional systemd overrides
-with a separate Stow package. The build runs in a disposable Fedora 44 container.
-The user service starts with Plasma and prepares a hidden selection
-window on single-screen setups. The system RPM stays installed.
+Run `spectacle-warm check` to test the source checksum and patch, then run
+`./setup` to build and activate the user service. Use `./setup --check` to
+verify the deployment. Stow manages the service overrides. A local desktop
+entry points KWin to the new executable. The system executable stays in place.
 
-Run `spectacle-warm restore` to remove the user overrides and return to
-on-demand activation. The local binary does not track RPM updates.
-Restore before upgrading Spectacle and review the patch for the new version.
+Use the rectangular region shortcut (Meta+Shift+Print by default on Mint).
+Spectacle stays running between selections. With one screen it also prepares
+a hidden selection window. Other actions can restart the service.
+
+Run `spectacle-warm restore` to return to on-demand activation before upgrading
+Spectacle. The local binary does not track distribution updates. Use
+`./setup --stock-spectacle` to skip building during an explicit install.
+
+## KDE Plasma on Fedora 44
+
+On the KDE device branch Stow links settings for RU/US layouts, US English
+locale, the Fedora Dark theme and disabled animations.
+Meta+Space switches layouts. Meta+Shift+S starts rectangular capture.
 
 ## Clipboard bridge (Wayland machines)
 

@@ -15,5 +15,6 @@ Main is shared by Linux Mint (work-pc) and Fedora (pc and laptop).
 Keep bare `stow .` desktop-neutral on main. Both laptop and work-pc use KDE
 Plasma on Wayland. Select desktop settings independently of the OS. On work-pc
 preserve the local keyboard shortcuts, panel layout and custom tool paths.
-Use APT and distro Spectacle on Mint. The custom build targets Spectacle
-6.8.4 on Fedora only.
+Use APT on Mint. Keep the distribution Spectacle package installed on both
+systems. Build resident Spectacle 6.6.6 on Mint and 6.8.4 on Fedora when
+the installed version matches the corresponding patch.

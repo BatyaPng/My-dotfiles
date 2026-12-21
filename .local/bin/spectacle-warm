@@ -8,8 +8,52 @@ overrides="$data/service/.config/systemd/user/$unit.d"
 service_links=(stow --no-folding --dir "$data" --target "$HOME")
 desktop="$HOME/.local/share/applications/org.kde.spectacle.desktop"
 bin="$HOME/.local/libexec/spectacle-warm/spectacle"
-version=6.8.4
-sha=4418a8b7e0fafcbf3360c9d431804be812abb22ee6f3e5eacba94c5a611db419
+source /etc/os-release
+case "$ID" in
+    linuxmint)
+        version=6.6.6
+        sha=de257c8e53b1a5ee01e8246a39a1a6da5ae44f3820d5fd086e58d0f2290af343
+        patch=resident-6.6.6.patch
+        ;;
+    fedora)
+        version=6.8.4
+        sha=4418a8b7e0fafcbf3360c9d431804be812abb22ee6f3e5eacba94c5a611db419
+        patch=resident.patch
+        ;;
+    *) echo "Unsupported distribution: $ID" >&2; exit 1 ;;
+esac
+
+compatible() {
+    if [[ $ID == linuxmint ]]; then
+        local installed
+        installed=$(dpkg-query -W -f='${Version}' kde-spectacle) || return 1
+        installed=${installed#*:}
+        [[ ${installed%%-*} == "$version" ]]
+    else
+        [[ $(rpm -q --qf '%{VERSION}' spectacle) == "$version" ]]
+    fi
+}
+
+# Use APT's authenticated archives without installing development packages.
+mint_build() {
+    local -a packages
+    read -ra packages < "$data/packages-mint"
+    mkdir -p debs/partial deps/usr
+    apt-get -o Acquire::Retries=3 -o Debug::NoLocking=true -o Dir::Cache::archives="$PWD/debs" \
+        --download-only --no-install-recommends --no-remove -y install "${packages[@]}"
+    for deb in debs/*.deb; do
+        [[ -f $deb ]] || continue
+        dpkg-deb -x "$deb" deps
+    done
+    bwrap --ro-bind / / --dev /dev --proc /proc \
+        --overlay-src /usr --overlay-src "$PWD/deps/usr" --ro-overlay /usr \
+        --bind "$PWD" "$PWD" --tmpfs /var/tmp --setenv TMPDIR /var/tmp \
+        --setenv HOME /var/tmp --chdir "$PWD" bash -ec '
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+            ninja -C build -j6 spectacle
+        '
+}
 
 build() (
     work=$(mktemp -d)
@@ -18,20 +62,24 @@ build() (
     curl -fLSs --retry 3 "https://download.kde.org/stable/plasma/$version/spectacle-$version.tar.xz" -o src.tar.xz
     echo "$sha  src.tar.xz" | sha256sum -c -
     tar -xf src.tar.xz --strip-components=1
-    git apply "$data/resident.patch"
+    git apply "$data/$patch"
     if [[ ${1:-} == check ]]; then exit 0; fi
-    # Use the host network for machines with a localhost package proxy.
-    read -ra packages < "$data/packages"
-    podman run --rm --network=host -v "$work:/work:Z" -w /work registry.fedoraproject.org/fedora:44 \
-        bash -ec '
-            dnf -y --setopt=install_weak_deps=False --setopt=max_parallel_downloads=15 install "$@"
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
-            ninja -C build -j7 spectacle
-        ' bash "${packages[@]}"
+    if [[ $ID == linuxmint ]]; then
+        mint_build
+    else
+        # Use the host network for machines with a localhost package proxy.
+        read -ra packages < "$data/packages"
+        podman run --rm --network=host -v "$work:/work:Z" -w /work registry.fedoraproject.org/fedora:44 \
+            bash -ec '
+                dnf -y --setopt=install_weak_deps=False --setopt=max_parallel_downloads=15 install "$@"
+                cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+                ninja -C build -j7 spectacle
+            ' bash "${packages[@]}"
+    fi
     mkdir -p "$(dirname "$bin")"
     install -m755 build/bin/spectacle "$bin.next"
-    "$bin.next" --version
+    QT_QPA_PLATFORM=offscreen "$bin.next" --version
     mv -f "$bin.next" "$bin"
 )
 
@@ -48,11 +96,12 @@ check_files() {
 }
 
 case ${1:-} in
+    compatible) compatible; exit 0 ;;
     check) build check; exit 0 ;;
     install)
         check_files
-        [[ $(rpm -q --qf '%{VERSION}' spectacle) == "$version" ]] || {
-            echo "This patch targets Fedora Spectacle $version" >&2; exit 1
+        compatible || {
+            echo "This patch targets $ID Spectacle $version" >&2; exit 1
         }
         build
         mkdir -p "$drop" "$(dirname "$desktop")"
@@ -73,9 +122,9 @@ case ${1:-} in
         rm -f "$desktop"
         rm -f "$HOME/.config/systemd/user/plasma-workspace.target.wants/$unit"
         ;;
-    *) echo "Usage: spectacle-warm {check|install|restore}" >&2; exit 2 ;;
+    *) echo "Usage: spectacle-warm {compatible|check|install|restore}" >&2; exit 2 ;;
 esac
-kbuildsycoca6 --noincremental
+XDG_MENU_PREFIX=plasma- kbuildsycoca6 --noincremental
 systemctl --user daemon-reload
 if [[ $1 == install ]]; then
     systemctl --user restart "$unit"
