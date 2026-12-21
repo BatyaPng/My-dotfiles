@@ -262,7 +262,7 @@ cyclePrevAction=,,Previous History Item
 edit_clipboard=,,Edit Contents…
 manage activities=Meta+Q,Meta+Q,Show Activity Switcher
 next activity=Meta+A,none,Walk through activities
-previous activity=Meta+Shift+A,none,Walk through activities (Reverse)
+previous activity=none,none,Walk through activities (Reverse)
 repeat_action=,,Manually Invoke Action on Current Clipboard
 show dashboard=Ctrl+F12,Ctrl+F12,Show Desktop
 show-barcode=,,Show Barcode…
@@ -276,6 +276,7 @@ _launch=Meta+B
 
 [services][org.kde.spectacle.desktop]
 CurrentMonitorScreenShot=
+FullScreenScreenShot=Meta+Shift+A\tShift+Print
 OpenWithoutScreenshot=
 RectangularRegionScreenShot=Meta+Shift+S\tMeta+Shift+Print
 _launch=Print
