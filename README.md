@@ -228,6 +228,8 @@ Restore before upgrading Spectacle and review the patch for the new version.
 
 ## Clipboard bridge (Wayland machines)
 
+On the pc branch, setup leaves the bridge off unless you enable it manually.
+
 KWin syncs the X11 and Wayland clipboards only while an X11 window has focus,
 so copies to and from `ssh -Y` sessions (and background X11 apps) get lost.
 `clip-bridge` syncs text and images in both directions. `clip-x11-watch` reports
