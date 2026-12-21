@@ -1,5 +1,8 @@
 # Dotfiles deployment
 
+Use English for scripts, documentation, comments, tests and user-facing messages.
+Preserve localized values in individual configuration files.
+
 Use `stow .` for every configuration file, script and user unit that can be linked.
 Mirror the destination under the repository root. Keep machine-specific settings
 on the device branch and shared settings on main. Never duplicate stowed values

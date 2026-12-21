@@ -101,22 +101,23 @@ class SetupTest(unittest.TestCase):
         for answer in ("", "\n", "no\n"):
             result = self.review(answer)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Apply all proposed fixes? [y/N]", result.stdout)
             self.assertIn(str(local), result.stdout)
             self.assertEqual(local.read_text(), "local")
             self.assertFalse((self.home / ".gitconfig").exists())
             self.assertFalse((self.home / ".local").exists())
         check = self.review("yes\n", "--check")
         self.assertEqual(check.returncode, 1)
-        self.assertNotIn("[д/Н]", check.stdout)
+        self.assertNotIn("[y/N]", check.stdout)
         self.assertFalse(local.is_symlink())
-        result = self.review("да\n")
+        result = self.review("YES\n")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(local.resolve(), self.repo / ".bashrc")
         self.assertEqual(next((self.home / ".local/state/dotfiles").glob("backup-*/.bashrc")).read_text(), "local")
         for args in ((), ("--check",)):
             clean = self.review("", *args)
             self.assertEqual(clean.returncode, 0, clean.stderr + clean.stdout)
-            self.assertNotIn("[д/Н]", clean.stdout)
+            self.assertNotIn("[y/N]", clean.stdout)
         self.assertFalse((self.home / "sudo.log").exists())
 
     def test_review_installs_only_missing_packages(self):

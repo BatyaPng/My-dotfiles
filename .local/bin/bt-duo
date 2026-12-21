@@ -5,7 +5,7 @@
                      adapters, choose which headphones join the combined output.
   bt-duo gen-config  write the PipeWire config for bt-duo-combine.service.
 
-The combined output ("Обе пары наушников") runs in its own PipeWire process
+The combined output runs in its own PipeWire process
 (bt-duo-combine.service), so changing who is in it restarts only that process
 and leaves the Bluetooth connections alone. Which output is used is still
 chosen in KDE; bt-duo never changes the default output.
@@ -26,7 +26,7 @@ EXCLUDED = os.path.join(STATE_DIR, "excluded")  # one MAC per line, outside git
 CONF = os.path.join(STATE_DIR, "combine.conf")
 SERVICE = "bt-duo-combine.service"
 COMBINED_NAME = "both_headphones"
-COMBINED_DESC = "Обе пары наушников"
+COMBINED_DESC = "Both Headphones"
 
 # A2DP sink, Handsfree, Headset
 AUDIO_UUIDS = ("0000110b-", "0000111e-", "00001108-")

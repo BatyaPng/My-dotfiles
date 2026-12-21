@@ -365,82 +365,82 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
     installed = installed_packages(fedora)
     packages = [pkg for pkg in packages_for(fedora, plasma) if pkg not in installed]
     if packages:
-        yield "Установить пакеты: " + ", ".join(packages), partial(install_packages, installer, packages)
+        yield "Install packages: " + ", ".join(packages), partial(install_packages, installer, packages)
 
     missing, conflicts = link_changes()
     if missing or conflicts:
-        details = [f"создать ссылку {p}" for p in missing]
-        details += [f"сохранить резервную копию и заменить ссылкой {p}" for p in conflicts]
+        details = [f"create a link at {p}" for p in missing]
+        details += [f"back up {p} and replace it with a link" for p in conflicts]
         yield "Stow\n    " + "\n    ".join(details), links
 
     if needs_worktree(branch):
-        yield f"Создать рабочую копию main в {MAIN_WORKTREE}", create_worktree
+        yield f"Create the main worktree at {MAIN_WORKTREE}", create_worktree
 
     if fedora and plasma:
         units = [unit for unit in DESKTOP_UNITS
                  if not all(succeeds("systemctl", "--user", check, unit)
                             for check in ("is-enabled", "is-active"))]
         if units:
-            yield "Включить и запустить " + ", ".join(units), partial(enable_units, units)
+            yield "Enable and start " + ", ".join(units), partial(enable_units, units)
 
     if fedora:
         plugins = outdated_plugins()
         if plugins:
-            yield "Восстановить плагины Neovim: " + ", ".join(plugins), partial(
+            yield "Restore Neovim plugins: " + ", ".join(plugins), partial(
                 run, "nvim", "--headless", "+Lazy! restore", "+qa")
         if not shutil.which("code"):
-            yield "Установить VS Code из репозитория Microsoft", install_code
+            yield "Install VS Code from the Microsoft repository", install_code
     if fedora or shutil.which("code"):
         extensions = missing_extensions()
         if extensions:
-            yield "Установить расширения VS Code: " + ", ".join(extensions), partial(run, BIN / "vscode-deploy")
+            yield "Install VS Code extensions: " + ", ".join(extensions), partial(run, BIN / "vscode-deploy")
     apps = [app for app in FLATPAKS if not succeeds("flatpak", "info", app)]
     if apps:
-        yield "Установить из Flathub: " + ", ".join(apps), partial(install_flatpaks, apps)
+        yield "Install from Flathub: " + ", ".join(apps), partial(install_flatpaks, apps)
 
     if (plasma or (STATE / "waypipe-build").exists()) and (ROOT / WAYPIPE_PATCH).is_file():
         target = BIN / "waypipe-clipboard"
         link = BIN / "waypipe"
         if not built("waypipe", waypipe_digest(), target):
-            yield "Установить зависимости и собрать Waypipe с патчем буфера обмена", partial(
+            yield "Install build dependencies and build Waypipe with the clipboard fix", partial(
                 waypipe, installer, fedora)
         elif not link.exists() and not link.is_symlink():
-            yield f"Создать ссылку {link} на {target}", partial(waypipe, installer, fedora)
+            yield f"Link {link} to {target}", partial(waypipe, installer, fedora)
         if (link.exists() or link.is_symlink()) and link.resolve() != target:
-            yield f"Проверить вручную: {link} занят, сохраню существующий файл", None
+            yield f"Review {link} manually. Setup will preserve the existing file.", None
 
     if custom_capture:
         if "spectacle" not in installed or compatible_spectacle():
             if not spectacle_ready(spectacle_digest()):
-                yield "Собрать и подключить резидентный Spectacle 6.8.4 при совместимой версии RPM", spectacle
+                yield "Build and enable resident Spectacle if the installed RPM is version 6.8.4", spectacle
             elif not succeeds("systemctl", "--user", "is-active", SPECTACLE_UNIT):
-                yield "Запустить Spectacle", partial(run, "systemctl", "--user", "start", SPECTACLE_UNIT)
+                yield "Start Spectacle", partial(run, "systemctl", "--user", "start", SPECTACLE_UNIT)
         elif (HOME / ".config/systemd/user" / (SPECTACLE_UNIT + ".d/local-build.conf")).exists():
-            yield "Версия Spectacle несовместима с патчем. Проверьте spectacle-warm restore", None
+            yield "The Spectacle patch is incompatible with the installed version. Review spectacle-warm restore.", None
 
 
 def review(*args):
     for attempt in range(2):
         plan = list(repairs(*args))
         if not plan:
-            print("Расхождений не найдено.")
+            print("No differences found.")
             return
-        print("Остались расхождения:" if attempt else "Обнаружены расхождения:")
+        print("Remaining differences:" if attempt else "Differences found:")
         for description, _ in plan:
             print("  -", description)
         actions = [action for _, action in plan if action]
         if opts.check or attempt or not actions:
             raise SystemExit(1)
         try:
-            answer = input("Выполнить все предложенные исправления? [д/Н] ")
+            answer = input("Apply all proposed fixes? [y/N] ")
         except (EOFError, KeyboardInterrupt):
             answer = ""
-        if answer.strip().casefold() not in {"д", "да", "y", "yes"}:
-            print("Изменения не внесены.")
+        if answer.strip().casefold() not in {"y", "yes"}:
+            print("No changes made.")
             return
         for action in actions:
             action()
-        print("Повторная проверка…")
+        print("Checking again...")
 
 
 def deploy(os_id, branch):
