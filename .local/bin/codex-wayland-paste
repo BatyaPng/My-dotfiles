@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Use the attaching tmux client's Wayland socket, even after an SSH reconnect.
+set -eu
+client=$1
+pane=$2
+notice() { tmux display-message -t "$pane" "$1"; exit 0; }
+unset WAYLAND_DISPLAY WAYLAND_SOCKET
+while IFS= read -r -d '' item; do
+    case $item in
+        WAYLAND_DISPLAY=*|XDG_RUNTIME_DIR=*) export "$item" ;;
+    esac
+done < "/proc/$client/environ"
+if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+    exec tmux send-keys -t "$pane" C-v
+fi
+umask 077
+dir="$XDG_RUNTIME_DIR/codex-paste"
+mkdir -p "$dir"
+file=$(mktemp --suffix=.png "$dir/image-XXXXXXXX")
+trap 'unlink "$file"' EXIT
+timeout 15 wl-paste --no-newline --type image/png >"$file" 2>/dev/null ||
+    notice 'No PNG in the Wayland clipboard. Copy the screenshot again.'
+[[ $(file -b --mime-type "$file") == image/png ]] || notice 'Clipboard data is not a PNG.'
+[[ $(tmux display-message -p -t "$pane" '#{pane_current_command}') == codex ]] || exit 0
+tmux set-buffer -b "codex-$$" "$file" \; paste-buffer -dp -b "codex-$$" -t "$pane"
+trap - EXIT
