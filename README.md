@@ -189,12 +189,13 @@ Restore before upgrading Spectacle and review the patch for the new version.
 
 KWin syncs the X11 and Wayland clipboards only while an X11 window has focus,
 so copies to and from `ssh -Y` sessions (and background X11 apps) get lost.
-`clip-bridge` syncs them both ways, text and images; `clip-x11-watch` reports
-X11 clipboard changes to it. The remote side (`xclip` wrapper on lps2) lives on
-the `work-pc` branch.
+`clip-bridge` syncs text and images in both directions. `clip-x11-watch` reports
+X11 clipboard changes. The bridge restores PNG screenshots when the X11 owner
+disappears and uses Pillow to convert JPEG, WebP, GIF and BMP to PNG for Codex.
+The remote side (`xclip` wrapper) lives on the `work-pc` branch.
 
 ```sh
-sudo dnf install -y xclip
+sudo dnf install -y xclip wl-clipboard python3-pillow
 systemctl --user enable --now clip-bridge
 ```
 
