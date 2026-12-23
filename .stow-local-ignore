@@ -9,4 +9,4 @@
 ^/setup$
 ^/AGENTS\.md$
 # Keep existing Mint desktop preferences local to this workstation.
-^/\.config/(kdeglobals|kxkbrc|plasma-localerc|plasmashellrc)$
+^/\.config/(kdeglobals|kxkbrc|plasmashellrc)$

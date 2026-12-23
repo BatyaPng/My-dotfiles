@@ -1,3 +1,6 @@
 # Machine-specific KDE/Plasma state (auto-saved by the desktop)
 .config/plasma-org.kde.plasma.desktop-appletsrc
 .config/kglobalshortcutsrc
+
+# Codex writes project-local state here. Stow uses dot-codex instead.
+/.codex/config.toml
