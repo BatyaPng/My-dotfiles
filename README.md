@@ -86,6 +86,15 @@ Some programs (Plasma, Spectacle) save their config by replacing the file,
 which turns the symlink into a regular file. Check with `stow -n -v .` and
 copy changes back into the repo by hand.
 
+In a running Plasma session, run `./setup` after updating the device branch.
+It offers to sync the application launcher, Spectacle launch, full desktop
+and region shortcuts over D-Bus. Plasma can rewrite the Stow target, so
+setup reads these assignments from the committed `.config/kglobalshortcutsrc`
+at HEAD. Commit intentional changes to those bindings before syncing.
+Setup releases an overlapping Previous Activity key only when the profile
+disables that action. It reports conflicts with other actions.
+`./setup --check` only inspects the session. `--links-only` skips live sync.
+
 ## Codex permissions and status line
 
 **Full access is enabled by default.** Stowing this config lets Codex run

@@ -213,6 +213,82 @@ class SetupTest(unittest.TestCase):
         self.assertEqual((self.home / patch).resolve(), self.repo / patch)
         self.assertFalse((self.home / ".local/bin/waypipe").exists())
 
+    def test_plasma_shortcut_review(self):
+        try:
+            from PyQt6.QtGui import QKeySequence
+        except ImportError:
+            self.skipTest("requires PyQt6")
+        self.fake_desktop("linuxmint")
+        ignore = self.repo / ".stow-local-ignore"
+        ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
+        config = self.repo / ".config/kglobalshortcutsrc"
+        config.write_text(
+            "[plasmashell]\nactivate application launcher=Meta\\tAlt+F1,Meta,Launcher\n"
+            "previous activity=none,none,Previous\n"
+            "[services][org.kde.spectacle.desktop]\n_launch=Print\n"
+            "FullScreenScreenShot=Meta+Shift+X\\tShift+Print\n"
+            "RectangularRegionScreenShot=Meta+Shift+S\n")
+        for args in (["add", "-f", ".config/kglobalshortcutsrc"],
+                     ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "Test"]):
+            subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True)
+        config.write_text("[plasmashell]\nactivate application launcher=Alt+F1,,Launcher\n")
+        self.deploy("--links-only")
+        self.deploy("--links-only")
+        self.assertEqual((self.home / ".config/kglobalshortcutsrc").resolve(), config)
+        self.env.update(DBUS_SESSION_BUS_ADDRESS="fake", PYTHONPATH=str(self.home / "tools"))
+        (self.home / "tools/dbus.py").write_text("""
+import json
+from pathlib import Path
+state = Path.home() / 'keys'
+DBusException = OSError
+class SessionBus:
+    def name_has_owner(self, service):
+        return True
+    def get_object(self, service, path):
+        return self
+def Interface(bus, service):
+    import sys
+    return sys.modules[__name__]
+def shortcutKeys(action):
+    return [([key, 0, 0, 0],) for key in json.loads(state.read_text()).get(action[1], [])]
+def getGlobalShortcutsByKey(key):
+    for action, keys in json.loads(state.read_text()).items():
+        if key in keys:
+            component = 'org.kde.spectacle.desktop' if action == '_launch' else 'plasmashell'
+            return [(action, '', component)]
+    return []
+def setForeignShortcutKeys(action, values):
+    data = json.loads(state.read_text())
+    data[action[1]] = [keys[0] for keys, in values if keys[0]]
+    state.write_text(json.dumps(data))
+""")
+        import json
+        state = self.home / "keys"
+
+        def keys(*names):
+            return [QKeySequence(name)[0].toCombined() for name in names]
+
+        original = {"previous activity": keys("Meta+Shift+X", "Ctrl+F2"),
+                    "_launch": keys("Print", "Meta+Shift+S"), "custom": keys("Meta")}
+        state.write_text(json.dumps(original))
+        conflict = self.review("yes\n")
+        self.assertIn("already belongs", conflict.stderr)
+        self.assertEqual(json.loads(state.read_text()), original)
+        original["custom"] = keys("Ctrl+F3")
+        state.write_text(json.dumps(original))
+        for args in (("no\n",), ("", "--check")):
+            result = self.review(*args)
+            self.assertIn("Sync Plasma shortcuts", result.stdout)
+            self.assertEqual(json.loads(state.read_text()), original)
+        result = self.review("yes\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(json.loads(state.read_text()), {
+            "activate application launcher": keys("Meta", "Alt+F1"),
+            "previous activity": keys("Ctrl+F2"), "custom": keys("Ctrl+F3"),
+            "_launch": keys("Print"), "FullScreenScreenShot": keys("Meta+Shift+X", "Shift+Print"),
+            "RectangularRegionScreenShot": keys("Meta+Shift+S")})
+        self.assertEqual(self.review("", "--check").returncode, 0)
+
     def test_preview_cannot_install(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.deploy("--preview-os", "linuxmint")

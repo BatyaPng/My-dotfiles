@@ -25,8 +25,8 @@ neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
 socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
 
 
-FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig".split()
-MINT_PLASMA = "plasma-desktop waypipe kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin".split()
+FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig python3-dbus python3-qt6".split()
+MINT_PLASMA = "plasma-desktop waypipe kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin python3-dbus python3-pyqt6".split()
 MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
 neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
 alacritty mpv flatpak bubblewrap""".split()
@@ -361,6 +361,128 @@ def enable_units(units):
     run("systemctl", "--user", "enable", "--now", *units)
 
 
+SHORTCUT_FILE = ".config/kglobalshortcutsrc"
+SPECTACLE = "org.kde.spectacle.desktop"
+
+
+def shortcut_targets():
+    # Plasma writes through the Stow link. Use the committed device profile.
+    import configparser
+    from PyQt6.QtGui import QKeySequence
+
+    config = configparser.ConfigParser(interpolation=None, delimiters=("=",), strict=False)
+    config.optionxform = str
+    config.read_string(output("git", "show", "HEAD:" + SHORTCUT_FILE))
+    targets = {}
+    for component, actions in (
+        ("plasmashell", ("activate application launcher", "previous activity")),
+        (SPECTACLE, ("_launch", "FullScreenScreenShot", "RectangularRegionScreenShot")),
+    ):
+        section = "services][" + component if component == SPECTACLE else component
+        for action in actions:
+            value = config.get(section, action, fallback=None)
+            if value is None:
+                continue
+            keys = []
+            for name in value.partition(",")[0].split(r"\t"):
+                if name in ("", "none"):
+                    continue
+                sequence = QKeySequence(name)
+                if sequence.count() != 1 or not sequence.toString():
+                    raise RuntimeError(f"Invalid shortcut for {action}: {name}")
+                keys.append(sequence[0].toCombined())
+            targets[component, action] = keys
+    return targets
+
+
+def active_keys(accel, action):
+    return [keys[0] for keys, in accel.shortcutKeys([*action, "", ""]) if keys[0]]
+
+
+def shortcut_changes(accel, targets):
+    changes = {}
+    previous = ("plasmashell", "previous activity")
+    claimed = {key for action, keys in targets.items() if action != previous for key in keys}
+    for action, wanted in targets.items():
+        current = active_keys(accel, action)
+        if action == previous:
+            # Only release a former binding that overlaps a managed action.
+            if wanted:
+                continue
+            wanted = [key for key in current if key not in claimed]
+        if current != wanted:
+            changes[action] = wanted
+    for action, keys in changes.items():
+        for key in keys:
+            for owner in accel.getGlobalShortcutsByKey(key):
+                other = (owner[2], owner[0])
+                if other != action and (other not in changes or key in changes[other]):
+                    raise RuntimeError(f"Shortcut for {action[1]} already belongs to {other[0]} / {other[1]}")
+    return changes
+
+
+def sync_shortcuts(accel, targets):
+    import dbus
+
+    def assign(action, keys):
+        sequences = [([key, 0, 0, 0],) for key in keys or [0]]
+        accel.setForeignShortcutKeys([*action, "", ""], sequences)
+
+    changes = shortcut_changes(accel, targets)
+    original = {action: active_keys(accel, action) for action in changes}
+    try:
+        # Release moved keys before assigning them to their new owners.
+        for action, current in original.items():
+            kept = [key for key in current if key in changes[action]]
+            if kept != current:
+                assign(action, kept)
+        for action, keys in changes.items():
+            if keys and active_keys(accel, action) != keys:
+                assign(action, keys)
+        if shortcut_changes(accel, targets):
+            raise RuntimeError("Plasma did not accept the configured shortcuts")
+    except (dbus.DBusException, RuntimeError) as error:
+        for action, keys in original.items():
+            assign(action, keys)
+        raise RuntimeError(f"Cannot sync Plasma shortcuts: {error}") from error
+
+
+def apply_shortcuts():
+    for description, action in shortcut_repairs():
+        print(description)
+        if action:
+            action()
+
+
+def shortcut_repairs(installing=False):
+    if excluded(SHORTCUT_FILE) or not (ROOT / SHORTCUT_FILE).is_file():
+        return
+    if opts.dry_run:
+        yield "Sync Plasma launcher and Spectacle shortcuts in a running session", None
+        return
+    if not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    try:
+        import dbus
+        bus = dbus.SessionBus()
+        service = "org.kde.kglobalaccel"
+        if not bus.name_has_owner(service):
+            return
+        accel = dbus.Interface(bus.get_object(service, "/kglobalaccel"), "org.kde.KGlobalAccel")
+        targets = shortcut_targets()
+        changes = shortcut_changes(accel, targets)
+    except ImportError:
+        if installing:
+            yield "Sync Plasma shortcuts after installing Python D-Bus and Qt bindings", apply_shortcuts
+            return
+        raise RuntimeError("Plasma shortcut sync requires python3-dbus and PyQt6")
+    except dbus.DBusException as error:
+        raise RuntimeError(f"Cannot inspect Plasma shortcuts: {error}") from error
+    if changes:
+        names = ", ".join(action for _, action in changes)
+        yield "Sync Plasma shortcuts: " + names, partial(sync_shortcuts, accel, targets)
+
+
 def repairs(branch, fedora, plasma, custom_capture, installer):
     installed = installed_packages(fedora)
     packages = [pkg for pkg in packages_for(fedora, plasma) if pkg not in installed]
@@ -372,6 +494,9 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
         details = [f"create a link at {p}" for p in missing]
         details += [f"back up {p} and replace it with a link" for p in conflicts]
         yield "Stow\n    " + "\n    ".join(details), links
+
+    if plasma:
+        yield from shortcut_repairs(installing=bool(packages))
 
     if needs_worktree(branch):
         yield f"Create the main worktree at {MAIN_WORKTREE}", create_worktree
@@ -489,6 +614,8 @@ def setup_user(branch, fedora, plasma, custom_capture):
         docker()
     if custom_capture and not opts.stock_spectacle:
         spectacle()
+    if plasma:
+        apply_shortcuts()
     print("Sign out and back in after installation. Personal accounts and proxy secrets stay local.")
 
 
