@@ -59,6 +59,57 @@ class LayoutTest(unittest.TestCase):
         self.command("./setup", "--links-only")
         self.assertEqual(self.live.read_text(), changed)
 
+    def test_save_both_profiles_and_preserve_other_bindings(self):
+        shortcuts = self.live.parent / "kglobalshortcutsrc"
+        template = self.old.parent / "kglobalshortcutsrc.template"
+        template.write_text("[plasmashell]\nactivate application launcher=Meta,,Launcher\n")
+        self.command("stow", ".")
+        self.assertFalse(shortcuts.is_symlink())
+        self.assertFalse((shortcuts.parent / template.name).is_symlink())
+        self.command("./setup", "--links-only")
+        self.assertEqual(shortcuts.read_bytes(), template.read_bytes())
+        self.assertFalse(shortcuts.is_symlink())
+        self.live.write_text("[Containments][1]\nlaunchers=editor\n")
+        original = self.template.read_bytes()
+        shortcuts.unlink()
+        self.assertNotEqual(self.command("./setup", "--save-kde", check=False).returncode, 0)
+        self.assertEqual(self.template.read_bytes(), original)
+        shortcuts.write_text(
+            "[ActivityManager]\nswitch-to-activity-12345678-1111-2222-3333-444444444444=none,none,Default\n"
+            "[plasmashell]\nactivate widget 12=none,none,Widget\nactivate widget 13=Ctrl+J,none,Custom\n"
+            "[services][org.kde.spectacle.desktop]\nFullScreenScreenShot=Meta+Shift+A\\tShift+Print\n")
+        live_data = shortcuts.read_bytes()
+        self.command("./setup", "--links-only")
+        self.command("./setup", "--save-kde", "--dry-run")
+        self.assertIn("Launcher", template.read_text())
+        self.command("./setup", "--save-kde")
+        self.assertEqual(self.template.read_bytes(), self.live.read_bytes())
+        self.assertNotIn("switch-to-activity", template.read_text())
+        self.assertNotIn("widget 12", template.read_text())
+        self.assertIn("widget 13=Ctrl+J", template.read_text())
+        self.assertIn("Meta+Shift+A\\tShift+Print", template.read_text())
+        self.assertEqual(shortcuts.read_bytes(), live_data)
+        before = template.stat().st_ino
+        self.command("./setup", "--save-kde")
+        self.assertEqual(before, template.stat().st_ino)
+
+    def test_migrate_shortcuts_while_kwin_caches_old_path(self):
+        old = self.old.parent / "kglobalshortcutsrc"
+        live = self.live.parent / old.name
+        template = old.with_suffix(".template")
+        template.write_text("[kwin]\nOverview=Meta+W\n")
+        old.write_text("[kwin]\nOverview=Meta+K\n")
+        live.symlink_to(old)
+        self.command("./setup", "--links-only")
+        self.assertFalse(live.is_symlink())
+        self.assertIn("Meta+K", live.read_text())
+        old.write_text("[kwin]\nOverview=Meta+T\n")
+        self.command("./setup", "--links-only")
+        self.assertIn("Meta+T", live.read_text())
+        self.assertIn("Meta+W", template.read_text())
+        self.command("./setup", "--save-kde")
+        self.assertIn("Meta+T", template.read_text())
+
     def test_migrate_stow_link(self):
         self.old.write_text("launchers=local\n")
         self.live.symlink_to(os.path.relpath(self.old, self.live.parent))

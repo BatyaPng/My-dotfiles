@@ -238,20 +238,20 @@ class SetupTest(unittest.TestCase):
         self.fake_desktop("linuxmint")
         ignore = self.repo / ".stow-local-ignore"
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
-        config = self.repo / ".config/kglobalshortcutsrc"
+        config = self.repo / ".config/kglobalshortcutsrc.template"
         config.write_text(
             "[plasmashell]\nactivate application launcher=Meta\\tAlt+F1,Meta,Launcher\n"
             "previous activity=none,none,Previous\n"
             "[services][org.kde.spectacle.desktop]\n_launch=Print\n"
             "FullScreenScreenShot=Meta+Shift+X\\tShift+Print\n"
             "RectangularRegionScreenShot=Meta+Shift+S\n")
-        for args in (["add", "-f", ".config/kglobalshortcutsrc"],
-                     ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "Test"]):
-            subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True)
-        config.write_text("[plasmashell]\nactivate application launcher=Alt+F1,,Launcher\n")
         self.deploy("--links-only")
+        live = self.home / ".config/kglobalshortcutsrc"
+        self.assertFalse(live.is_symlink())
+        self.assertEqual(live.read_bytes(), config.read_bytes())
+        live.write_text("[plasmashell]\nactivate application launcher=Alt+F1,,Launcher\n")
         self.deploy("--links-only")
-        self.assertEqual((self.home / ".config/kglobalshortcutsrc").resolve(), config)
+        self.assertNotEqual(live.read_bytes(), config.read_bytes())
         self.env.update(DBUS_SESSION_BUS_ADDRESS="fake", PYTHONPATH=str(self.home / "tools"))
         (self.home / "tools/dbus.py").write_text("""
 import json

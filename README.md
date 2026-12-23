@@ -63,8 +63,8 @@ Codex setting below. Sign out and back in for input groups and Plasma.
 | Command | Scope |
 |---|---|
 | `stow .` | Link files only, with normal Stow conflict handling |
-| `./setup --links-only` | Back up conflicts, run Stow and initialize a missing desktop layout |
-| `./setup --save-kde` | Save the local Plasma layout to the device template |
+| `./setup --links-only` | Back up conflicts, run Stow and initialize missing Plasma files |
+| `./setup --save-kde` | Save the Plasma layout and global shortcuts to device templates |
 | `./setup` | Check the current profile and offer to repair differences |
 | `./setup --check` | Report only. Exit 0 when clean, 1 on differences or errors |
 | `./setup --full` | On Fedora, also install Kanata with input device access and rootless Docker |
@@ -83,39 +83,47 @@ before using setup.
 that create files next to their config (e.g. `systemctl --user enable`)
 don't write into the repo.
 
-### Plasma desktop layout
+### Plasma layout and global shortcuts
 
 On `laptop`, `pc` and `work-pc`, run `./setup --links-only` before the
-first Plasma login to seed the panel, pinned applications and wallpaper
-settings. Normal setup also offers this step. Stow skips both the live
-file and its template. The shared branch has no layout template.
+first Plasma login to initialize missing files from the device templates.
+Normal setup also offers this step. Stow skips the live files and their
+templates. The shared branch has no templates.
 
-Setup keeps an existing local layout. It converts the old Stow link into
-a regular file using its current contents, or the template if the link
-is broken. Before updating an older checkout, back up the live file with
-`cp -L ~/.config/plasma-org.kde.plasma.desktop-appletsrc ~/plasma-layout.backup`.
-If you want that backup instead of the template, restore it to the local
-file after migration while signed out of Plasma.
+Setup preserves existing local files. If upgrading an older checkout,
+back up both files before changing branches or updating Git.
 
-Run `./setup --save-kde` to update the device template from the saved
-layout on disk. Review `git diff -- .config/plasma-org.kde.plasma.desktop-appletsrc.template`
-before committing. Setup omits desktop file positions, substitutes the
-home directory and adapts single-activity layouts to the target profile.
-Wallpaper files, plugins and external wallpaper services must be present
-on the destination. Saving does not commit or publish anything.
+```sh
+backup=$(mktemp -d "$HOME/plasma-backup.XXXXXXXX")
+cp -L ~/.config/{plasma-org.kde.plasma.desktop-appletsrc,kglobalshortcutsrc} "$backup/"
+```
 
-Some programs (Plasma, Spectacle) save their config by replacing the file,
-which turns the symlink into a regular file. Check with `stow -n -v .` and
-copy changes back into the repo by hand.
+Setup converts old Stow links into regular files using their current
+contents or, for broken links, the device templates. During shortcut
+migration it redirects the old, ignored path to the local file because
+a running KWin can keep writing there until logout. Restore a preferred
+backup to the local files while signed out of Plasma.
 
-In a running Plasma session, run `./setup` after updating the device branch.
-It offers to sync the application launcher, Spectacle launch, full desktop
-and region shortcuts over D-Bus. Plasma can rewrite the Stow target, so
-setup reads these assignments from the committed `.config/kglobalshortcutsrc`
-at HEAD. Commit intentional changes to those bindings before syncing.
-Setup releases an overlapping Previous Activity key only when the profile
-disables that action. It reports conflicts with other actions.
-`./setup --check` only inspects the session. `--links-only` skips live sync.
+Run `./setup --save-kde` to save both local files to the device templates.
+Review the changes for private data before committing.
+
+```sh
+git diff -- .config/{plasma-org.kde.plasma.desktop-appletsrc,kglobalshortcutsrc}.template
+```
+
+Setup omits desktop file positions and unassigned activity and widget
+shortcuts. It substitutes the home directory in the layout and adapts
+single-activity layouts to the target profile. Wallpaper files, plugins
+and external wallpaper services must be present on the destination.
+Saving does not stage, commit or publish anything.
+
+In a running Plasma session, `./setup` also offers to sync the application
+launcher and Spectacle launch, full desktop and region shortcuts over
+D-Bus. It reads `.config/kglobalshortcutsrc.template`, including uncommitted
+changes. Save intentional local changes before syncing. Setup releases
+an overlapping Previous Activity key only when the profile disables that
+action. It reports conflicts with other actions. `./setup --check` only
+inspects the session. `--links-only` skips live sync.
 
 ## Codex permissions and status line
 

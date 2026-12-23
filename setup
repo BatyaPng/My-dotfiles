@@ -51,7 +51,12 @@ def output(*args):
 
 
 LAYOUT = Path(".config/plasma-org.kde.plasma.desktop-appletsrc")
-TEMPLATE = ROOT / (str(LAYOUT) + ".template")
+SHORTCUTS = Path(".config/kglobalshortcutsrc")
+KDE_FILES = {LAYOUT: "Plasma layout", SHORTCUTS: "Plasma shortcuts"}
+
+
+def template_path(name):
+    return ROOT / (str(name) + ".template")
 
 
 def portable_layout(text):
@@ -73,12 +78,12 @@ def local_layout():
             match = re.search(r"(?m)^([0-9a-f-]{36})=", section[1])
             if match:
                 activity = match[1]
-    return TEMPLATE.read_text().replace("@HOME@/", str(HOME) + "/").replace("@ACTIVITY@", activity)
+    return template_path(LAYOUT).read_text().replace("@HOME@/", str(HOME) + "/").replace("@ACTIVITY@", activity)
 
 
-def write_layout(path, text):
+def write_config(path, text):
     if not text.strip():
-        raise RuntimeError(f"Refusing to write an empty layout to {path}")
+        raise RuntimeError(f"Refusing to write an empty configuration to {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     stream = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
     temp = Path(stream.name)
@@ -90,45 +95,86 @@ def write_layout(path, text):
         temp.unlink(missing_ok=True)
 
 
+def portable_shortcuts(text):
+    # Unassigned activity and widget IDs are generated per desktop.
+    return re.sub(r"(?m)^(?:switch-to-activity-[0-9a-fA-F-]{36}|activate widget [0-9]+)=(?:none)?,.*\n?", "", text)
+
+
 def save_kde():
-    live = HOME / LAYOUT
-    if not TEMPLATE.is_file() or TEMPLATE.is_symlink():
-        raise RuntimeError("Select a KDE device branch with a layout template")
-    if not live.is_file() or live.is_symlink():
-        raise RuntimeError(f"Expected a local Plasma layout at {live}. Run setup first.")
-    text = portable_layout(live.read_text())
-    print("Save Plasma layout to", TEMPLATE)
-    if not opts.dry_run:
-        write_layout(TEMPLATE, text)
-        print("Review the template for private settings before committing it.")
+    pending = {}
+    for name, label in KDE_FILES.items():
+        template = template_path(name)
+        if not template.exists() and not template.is_symlink():
+            continue
+        live = HOME / name
+        if not template.is_file() or template.is_symlink() or not live.is_file() or live.is_symlink():
+            raise RuntimeError(f"Expected a local {label} file and a regular template. Run setup first.")
+        text = live.read_text()
+        text = portable_layout(text) if name == LAYOUT else portable_shortcuts(text)
+        if not text.strip():
+            raise RuntimeError(f"Refusing to save an empty {label} file")
+        pending[template] = text
+    if not pending:
+        raise RuntimeError("Select a KDE device branch with Plasma templates")
+    # Validate every source before updating either template.
+    for template, text in pending.items():
+        if template.read_text() == text:
+            print("Unchanged", template)
+            continue
+        print("Save", template)
+        if not opts.dry_run:
+            write_config(template, text)
+    print("Review the templates for private settings before committing them.")
 
 
-def layout_change():
-    if not TEMPLATE.is_file():
+def kde_change(name):
+    if not template_path(name).is_file():
         return None
-    live = HOME / LAYOUT
+    live = HOME / name
     if live.is_symlink():
-        if Path(os.path.abspath(live.parent / live.readlink())) != ROOT / LAYOUT:
+        if Path(os.path.abspath(live.parent / live.readlink())) != ROOT / name:
             return None  # Leave links managed outside this checkout alone.
         if live.is_file():
-            return "Detach the old Stow link and preserve the current Plasma layout"
+            return f"Detach the old Stow link and preserve the current {KDE_FILES[name]}"
     elif live.exists():
         return None
-    return "Initialize the local Plasma layout from the device template"
+    return f"Initialize the local {KDE_FILES[name]} from the device template"
 
 
-def install_layout():
-    change = layout_change()
+def install_kde_file(name):
+    change = kde_change(name)
     if not change:
         return
     print(change)
     if opts.dry_run:
         return
-    live = HOME / LAYOUT
-    if live.parent.is_symlink() or TEMPLATE.is_symlink() or (ROOT / LAYOUT).is_symlink():
-        raise RuntimeError("Review linked configuration paths before installing the Plasma layout")
-    # Replacing the link itself leaves the old Stow source intact.
-    write_layout(live, live.read_text() if live.is_file() else local_layout())
+    live = HOME / name
+    template = template_path(name)
+    old = ROOT / name
+    if live.parent.is_symlink() or template.is_symlink() or old.is_symlink():
+        raise RuntimeError(f"Review linked configuration paths before installing {name}")
+    redirect = name == SHORTCUTS and live.is_symlink()
+    if live.is_file():
+        text = live.read_text()
+    else:
+        text = local_layout() if name == LAYOUT else template.read_text()
+    write_config(live, text)
+    if redirect:
+        # KWin caches the resolved Stow path until the next login.
+        # Keep that ignored path usable without linking the live file into Git.
+        if old.exists():
+            STATE.mkdir(parents=True, exist_ok=True)
+            backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
+            shutil.copy2(old, backup / old.name)
+        with tempfile.TemporaryDirectory(dir=old.parent) as folder:
+            link = Path(folder) / old.name
+            link.symlink_to(os.path.relpath(live, old.parent))
+            link.replace(old)
+
+
+def install_kde():
+    for name in KDE_FILES:
+        install_kde_file(name)
 
 
 def link_changes():
@@ -442,18 +488,16 @@ def enable_units(units):
     run("systemctl", "--user", "enable", "--now", *units)
 
 
-SHORTCUT_FILE = ".config/kglobalshortcutsrc"
 SPECTACLE = "org.kde.spectacle.desktop"
 
 
 def shortcut_targets():
-    # Plasma writes through the Stow link. Use the committed device profile.
     import configparser
     from PyQt6.QtGui import QKeySequence
 
     config = configparser.ConfigParser(interpolation=None, delimiters=("=",), strict=False)
     config.optionxform = str
-    config.read_string(output("git", "show", "HEAD:" + SHORTCUT_FILE))
+    config.read_string(template_path(SHORTCUTS).read_text())
     targets = {}
     for component, actions in (
         ("plasmashell", ("activate application launcher", "previous activity")),
@@ -536,7 +580,7 @@ def apply_shortcuts():
 
 
 def shortcut_repairs(installing=False):
-    if excluded(SHORTCUT_FILE) or not (ROOT / SHORTCUT_FILE).is_file():
+    if not template_path(SHORTCUTS).is_file():
         return
     if opts.dry_run:
         yield "Sync Plasma launcher and Spectacle shortcuts in a running session", None
@@ -576,12 +620,13 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
         details += [f"back up {p} and replace it with a link" for p in conflicts]
         yield "Stow\n    " + "\n    ".join(details), links
 
+    for name in KDE_FILES:
+        change = kde_change(name)
+        if change:
+            yield change, partial(install_kde_file, name)
+
     if plasma:
         yield from shortcut_repairs(installing=bool(packages))
-
-    change = layout_change()
-    if change:
-        yield change, install_layout
 
     if needs_worktree(branch):
         yield f"Create the main worktree at {MAIN_WORKTREE}", create_worktree
@@ -666,7 +711,7 @@ def deploy(os_id, branch):
         raise RuntimeError("--rpm and --docker require Fedora.")
     if opts.links_only:
         links()
-        install_layout()
+        install_kde()
         return
     installer = ["sudo", "dnf" if fedora else "apt-get", "install", "-y"]
     if opts.check or opts.interactive:
@@ -677,7 +722,7 @@ def deploy(os_id, branch):
     if not shutil.which("stow"):
         run(*installer, "stow")
     links()
-    install_layout()
+    install_kde()
     run(*installer, *packages_for(fedora, plasma), *opts.rpm)
     if opts.waypipe_server:
         waypipe(installer, fedora)
@@ -727,8 +772,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report drift without prompting or changing files")
     parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
-    parser.add_argument("--save-kde", action="store_true", help="save the local Plasma layout to this device template")
-    parser.add_argument("--links-only", action="store_true", help="link configs and initialize a missing Plasma layout")
+    parser.add_argument("--save-kde", action="store_true", help="save the local Plasma layout and shortcuts to device templates")
+    parser.add_argument("--links-only", action="store_true", help="link configs and initialize missing Plasma files")
     parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
     parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
     parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
