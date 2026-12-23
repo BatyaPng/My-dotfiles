@@ -50,6 +50,87 @@ def output(*args):
     return sp.check_output(args, text=True).strip()
 
 
+LAYOUT = Path(".config/plasma-org.kde.plasma.desktop-appletsrc")
+TEMPLATE = ROOT / (str(LAYOUT) + ".template")
+
+
+def portable_layout(text):
+    # Desktop filenames and their positions are private and screen-specific.
+    text = re.sub(r"(?ms)^\[ScreenMapping\]\n.*?(?=^\[|\Z)", "", text)
+    text = re.sub(r"(?m)^(positions|changedPositions|DisplayInstanceId)=.*\n?", "", text)
+    activities = set(re.findall(r"(?m)^activityId=(.+)$", text))
+    if len(activities) == 1:
+        text = re.sub(r"(?m)^activityId=.+$", "activityId=@ACTIVITY@", text)
+    return text.replace(str(HOME) + "/", "@HOME@/").rstrip() + "\n"
+
+
+def local_layout():
+    activity_file = HOME / ".config/kactivitymanagerdrc"
+    activity = ""
+    if activity_file.is_file():
+        section = re.search(r"(?ms)^\[activities\]\n(.*?)(?=^\[|\Z)", activity_file.read_text())
+        if section:
+            match = re.search(r"(?m)^([0-9a-f-]{36})=", section[1])
+            if match:
+                activity = match[1]
+    return TEMPLATE.read_text().replace("@HOME@/", str(HOME) + "/").replace("@ACTIVITY@", activity)
+
+
+def write_layout(path, text):
+    if not text.strip():
+        raise RuntimeError(f"Refusing to write an empty layout to {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(text)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def save_kde():
+    live = HOME / LAYOUT
+    if not TEMPLATE.is_file() or TEMPLATE.is_symlink():
+        raise RuntimeError("Select a KDE device branch with a layout template")
+    if not live.is_file() or live.is_symlink():
+        raise RuntimeError(f"Expected a local Plasma layout at {live}. Run setup first.")
+    text = portable_layout(live.read_text())
+    print("Save Plasma layout to", TEMPLATE)
+    if not opts.dry_run:
+        write_layout(TEMPLATE, text)
+        print("Review the template for private settings before committing it.")
+
+
+def layout_change():
+    if not TEMPLATE.is_file():
+        return None
+    live = HOME / LAYOUT
+    if live.is_symlink():
+        if Path(os.path.abspath(live.parent / live.readlink())) != ROOT / LAYOUT:
+            return None  # Leave links managed outside this checkout alone.
+        if live.is_file():
+            return "Detach the old Stow link and preserve the current Plasma layout"
+    elif live.exists():
+        return None
+    return "Initialize the local Plasma layout from the device template"
+
+
+def install_layout():
+    change = layout_change()
+    if not change:
+        return
+    print(change)
+    if opts.dry_run:
+        return
+    live = HOME / LAYOUT
+    if live.parent.is_symlink() or TEMPLATE.is_symlink() or (ROOT / LAYOUT).is_symlink():
+        raise RuntimeError("Review linked configuration paths before installing the Plasma layout")
+    # Replacing the link itself leaves the old Stow source intact.
+    write_layout(live, live.read_text() if live.is_file() else local_layout())
+
+
 def link_changes():
     # Stow cannot take over regular files. Move only exact file conflicts.
     files = sp.check_output(["git", "ls-files", "-z"]).decode().split("\0")
@@ -498,6 +579,10 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
     if plasma:
         yield from shortcut_repairs(installing=bool(packages))
 
+    change = layout_change()
+    if change:
+        yield change, install_layout
+
     if needs_worktree(branch):
         yield f"Create the main worktree at {MAIN_WORKTREE}", create_worktree
 
@@ -581,6 +666,7 @@ def deploy(os_id, branch):
         raise RuntimeError("--rpm and --docker require Fedora.")
     if opts.links_only:
         links()
+        install_layout()
         return
     installer = ["sudo", "dnf" if fedora else "apt-get", "install", "-y"]
     if opts.check or opts.interactive:
@@ -591,6 +677,7 @@ def deploy(os_id, branch):
     if not shutil.which("stow"):
         run(*installer, "stow")
     links()
+    install_layout()
     run(*installer, *packages_for(fedora, plasma), *opts.rpm)
     if opts.waypipe_server:
         waypipe(installer, fedora)
@@ -626,6 +713,9 @@ def main():
     os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
     if opts.preview_os and not opts.dry_run:
         raise RuntimeError("--preview-os requires --dry-run")
+    if opts.save_kde:
+        save_kde()
+        return
     os_id = opts.preview_os or platform.freedesktop_os_release()["ID"]
     branch = output("git", "branch", "--show-current")
     print("Checkout", branch, "OS", os_id)
@@ -637,7 +727,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report drift without prompting or changing files")
     parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
-    parser.add_argument("--links-only", action="store_true", help="only link configs using existing GNU Stow")
+    parser.add_argument("--save-kde", action="store_true", help="save the local Plasma layout to this device template")
+    parser.add_argument("--links-only", action="store_true", help="link configs and initialize a missing Plasma layout")
     parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
     parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
     parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
@@ -647,6 +738,8 @@ if __name__ == "__main__":
     parser.add_argument("--preview-os", choices=["linuxmint", "fedora"], help="simulate another OS with --dry-run")
     opts = parser.parse_args()
     opts.interactive = len(sys.argv) == 1
+    if opts.save_kde and any(a not in ("--save-kde", "-n", "--dry-run") for a in sys.argv[1:]):
+        parser.error("--save-kde can only be combined with --dry-run")
     if opts.check and len(sys.argv) != 2:
         parser.error("--check must be used alone")
     opts.rpm = [p.resolve(strict=True) for p in opts.rpm]

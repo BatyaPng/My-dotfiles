@@ -23,7 +23,7 @@ git switch pc && git rebase main
 GNU Stow owns the files. Run `stow .` from `~/.dotfiles` to link the checked
 out branch. Shared links include Bash, tmux, Neovim, VS Code and Obsidian.
 On main, Stow excludes Plasma settings, Spectacle and desktop-specific units.
-The laptop and work-pc branches enable their own Plasma settings. Keep machine-specific files on the corresponding device branch.
+The laptop, pc and work-pc branches enable their own Plasma settings. Keep machine-specific files on the corresponding device branch.
 
 Setup reads the OS from /etc/os-release. Linux Mint uses apt-get. The
 work-pc branch includes Plasma Wayland and distro Spectacle. It leaves
@@ -63,7 +63,8 @@ Codex setting below. Sign out and back in for input groups and Plasma.
 | Command | Scope |
 |---|---|
 | `stow .` | Link files only, with normal Stow conflict handling |
-| `./setup --links-only` | Back up conflicting files, then run Stow |
+| `./setup --links-only` | Back up conflicts, run Stow and initialize a missing desktop layout |
+| `./setup --save-kde` | Save the local Plasma layout to the device template |
 | `./setup` | Check the current profile and offer to repair differences |
 | `./setup --check` | Report only. Exit 0 when clean, 1 on differences or errors |
 | `./setup --full` | On Fedora, also install Kanata with input device access and rootless Docker |
@@ -81,6 +82,27 @@ before using setup.
 `.stowrc` sets `--no-folding`: every file is linked on its own, so programs
 that create files next to their config (e.g. `systemctl --user enable`)
 don't write into the repo.
+
+### Plasma desktop layout
+
+On `laptop`, `pc` and `work-pc`, run `./setup --links-only` before the
+first Plasma login to seed the panel, pinned applications and wallpaper
+settings. Normal setup also offers this step. Stow skips both the live
+file and its template. The shared branch has no layout template.
+
+Setup keeps an existing local layout. It converts the old Stow link into
+a regular file using its current contents, or the template if the link
+is broken. Before updating an older checkout, back up the live file with
+`cp -L ~/.config/plasma-org.kde.plasma.desktop-appletsrc ~/plasma-layout.backup`.
+If you want that backup instead of the template, restore it to the local
+file after migration while signed out of Plasma.
+
+Run `./setup --save-kde` to update the device template from the saved
+layout on disk. Review `git diff -- .config/plasma-org.kde.plasma.desktop-appletsrc.template`
+before committing. Setup omits desktop file positions, substitutes the
+home directory and adapts single-activity layouts to the target profile.
+Wallpaper files, plugins and external wallpaper services must be present
+on the destination. Saving does not commit or publish anything.
 
 Some programs (Plasma, Spectacle) save their config by replacing the file,
 which turns the symlink into a regular file. Check with `stow -n -v .` and
@@ -175,7 +197,7 @@ systemctl --user enable --now kanata
 ## KDE Plasma and Spectacle on Fedora 44
 
 On the KDE device branch Stow links settings for RU/US layouts, US English locale, the Fedora
-Dark theme, disabled animations and the panel. Meta+Space switches layouts.
+Dark theme and disabled animations. Meta+Space switches layouts.
 Meta+Shift+S starts rectangular capture. The custom build is optional.
 
 ```sh

@@ -94,6 +94,23 @@ class SetupTest(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", "-c", command, *args], cwd=self.repo,
                               env=self.env, input=answer, capture_output=True, text=True)
 
+    def test_layout_review(self):
+        self.fake_desktop()
+        name = ".config/plasma-org.kde.plasma.desktop-appletsrc"
+        template = self.repo / (name + ".template")
+        template.write_text("[Containments][1]\nlaunchers=browser\n")
+        live = self.home / name
+        for args in (("no\n",), ("", "--check")):
+            result = self.review(*args)
+            self.assertIn("Initialize the local Plasma layout", result.stdout)
+            self.assertFalse(live.exists())
+        result = self.review("yes\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(live.read_bytes(), template.read_bytes())
+        live.write_text("launchers=local\n")
+        self.assertEqual(self.review("", "--check").returncode, 0)
+        self.assertEqual(live.read_text(), "launchers=local\n")
+
     def test_review_decline_check_and_repair(self):
         self.fake_desktop()
         local = self.home / ".bashrc"
