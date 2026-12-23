@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Codex status line provider (MCP over stdio), styled like Claude's status line.
 
-Shows: ◆ model ╱ 5h bar % ↻ time left ╱ 7d bar % ↻ reset.
+Shows: ◆ model effort ╱ 5h bar % ↻ time left ╱ 7d bar % ↻ reset.
 The 7d reset is a weekday this week, a date later (24h, Berlin time).
 
 Register:  codex mcp add codex-status -- python3 -u ~/.local/lib/codex-status/statusline.py
@@ -66,10 +66,12 @@ def codex_limits(state):
 
 
 def render(state):
-    model = ((state.get("thread") or {}).get("model") or {}).get("display_name") or "Codex"
+    model = (state.get("thread") or {}).get("model") or {}
     limits = codex_limits(state)
     now = time.time()
-    children = [span("◆ ", DIAMOND, True), span(model, MODEL, True)]
+    children = [span("◆ ", DIAMOND, True), span(model.get("display_name") or "Codex", MODEL, True)]
+    if effort := model.get("reasoning_level"):
+        children.append(span(f" {effort}", DIM))
     for key, label in (("primary_limit", "5h"), ("secondary_limit", "7d")):
         if limits.get(key):
             children.append(span("  ╱  ", SEP))
