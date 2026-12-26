@@ -5,3 +5,5 @@
 ^/tests($|/)
 ^/setup$
 ^/AGENTS\.md$
+^/\.config/kglobalshortcutsrc(\.template)?$
+^/\.config/plasma-org\.kde\.plasma\.desktop-appletsrc(\.template)?$

@@ -8,7 +8,7 @@ RightButton;NoModifier=org.kde.contextmenu
 ItemGeometries-1024x768=
 ItemGeometries-1920x1080=
 ItemGeometriesHorizontal=
-activityId=f20a9639-0376-4071-af54-88ebafa546e9
+activityId=@ACTIVITY@
 formfactor=0
 immutability=1
 lastScreen=0
@@ -21,13 +21,11 @@ DialogHeight=1008
 DialogWidth=1920
 
 [Containments][26][General]
-changedPositions={}
 lastResolution=1920x1080
-positions={"1024x768":["1","9"],"1920x1080":["1","5"]}
 sortMode=-1
 
 [Containments][26][Wallpaper][com.github.catsout.wallpaperEngineKde][General]
-SteamLibraryPath=file:///home/oleg-linux/.local/share/Steam
+SteamLibraryPath=file://@HOME@/.local/share/Steam
 WallpaperSource[$e]=file:$HOME/.local/share/Steam/steamapps/workshop/content/431960/3352342968/farming_frogs.mp4+video
 WallpaperWorkShopId=3352342968
 
@@ -36,7 +34,6 @@ Image=file:///usr/share/wallpapers/SafeLanding/
 SlidePaths=/usr/share/wallpapers/
 
 [Containments][26][Wallpaper][org.waywallen.kde][General]
-DisplayInstanceId=7ea9bce7-072b-465c-82e4-16f56e63df30
 
 [Containments][27]
 activityId=
@@ -148,7 +145,7 @@ plugin=org.kde.plasma.dwellclicker
 
 [Containments][27][Applets][32][Applets][50]
 immutability=1
-plugin=org.kde.plasma.battery
+plugin=org.kde.plasma.weather
 
 [Containments][27][Applets][32][Applets][51]
 immutability=1
@@ -161,6 +158,10 @@ plugin=org.kde.plasma.bluetooth
 [Containments][27][Applets][32][Applets][53]
 immutability=1
 plugin=org.kde.plasma.brightness
+
+[Containments][27][Applets][32][Applets][54]
+immutability=1
+plugin=org.kde.plasma.battery
 
 [Containments][27][Applets][32][ConfigDialog]
 DialogHeight=630
@@ -196,7 +197,3 @@ plugin=org.kde.plasma.showdesktop
 
 [Containments][27][General]
 AppletOrder=28;30;31;32;46;47
-
-[ScreenMapping]
-itemsOnDisabledScreens=
-screenMapping=
