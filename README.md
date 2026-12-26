@@ -67,7 +67,7 @@ Codex setting below. Sign out and back in for input groups and Plasma.
 | `./setup --save-kde` | Save the Plasma layout and global shortcuts to device templates |
 | `./setup` | Check the current profile and offer to repair differences |
 | `./setup --check` | Report only. Exit 0 when clean, 1 on differences or errors |
-| `./setup --full` | On Fedora, also install Kanata with input device access and rootless Docker |
+| `./setup --full` | On Fedora, also install rootless Docker. On pc, Kanata requires --kanata |
 | `./setup --kanata` or `./setup --docker` | Add just one optional component |
 | `./setup --stock-spectacle` | Skip building Spectacle |
 

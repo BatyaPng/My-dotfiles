@@ -741,7 +741,7 @@ def setup_user(branch, fedora, plasma, custom_capture):
     if fedora:
         run("nvim", "--headless", "+Lazy! restore", "+qa")
     apps(fedora)
-    if opts.kanata or (fedora and opts.full):
+    if opts.kanata or (fedora and opts.full and branch != "pc"):
         kanata()
     if fedora and (opts.full or opts.docker):
         docker()
@@ -775,7 +775,7 @@ if __name__ == "__main__":
     parser.add_argument("-n", "--dry-run", action="store_true", help="print the plan without making changes")
     parser.add_argument("--save-kde", action="store_true", help="save the local Plasma layout and shortcuts to device templates")
     parser.add_argument("--links-only", action="store_true", help="link configs and initialize missing Plasma files")
-    parser.add_argument("--full", action="store_true", help="also configure Kanata and rootless Docker on Fedora")
+    parser.add_argument("--full", action="store_true", help="also configure rootless Docker on Fedora and Kanata outside pc")
     parser.add_argument("--kanata", action="store_true", help="add the user to input and uinput and install Kanata")
     parser.add_argument("--docker", action="store_true", help="configure rootless Docker and available agent tools")
     parser.add_argument("--waypipe-server", action="store_true", help="build Waypipe with the clipboard fix on the SSH host")
