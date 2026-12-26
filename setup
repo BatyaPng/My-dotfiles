@@ -25,7 +25,7 @@ neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
 socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
 
 
-FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig python3-dbus python3-qt6".split()
+FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig python3-dbus python3-pyqt6".split()
 MINT_PLASMA = "plasma-desktop waypipe kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin python3-dbus python3-pyqt6".split()
 MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
 neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
