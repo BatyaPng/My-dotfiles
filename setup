@@ -535,7 +535,8 @@ def shortcut_changes(accel, targets):
             if wanted:
                 continue
             wanted = [key for key in current if key not in claimed]
-        if current != wanted:
+        # KGlobalAccel can return equivalent bindings in reverse order.
+        if sorted(current) != sorted(wanted):
             changes[action] = wanted
     for action, keys in changes.items():
         for key in keys:
