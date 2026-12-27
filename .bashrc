@@ -1,3 +1,8 @@
+# >>> Baikal OpenCode PATH >>>
+if [ -r '/home/oleg-linux/.config/opencode/env.sh' ]; then
+    . '/home/oleg-linux/.config/opencode/env.sh'
+fi
+# <<< Baikal OpenCode PATH <<<
 # opencode (before the interactivity guard so login shells get it too)
 case ":${PATH-}:" in
   *":$HOME/.opencode/bin:"*) ;;
