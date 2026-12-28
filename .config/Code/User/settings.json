@@ -162,7 +162,6 @@
     },
     "verilog.enable": true,
     "verilog.languageServer.veribleVerilogLs.enabled": true,
-    "vsicons.dontShowNewVersionMessage": true,
     "editor.minimap.enabled": false,
     "vscode-kanata.localKeysVariant": "deflocalkeys-winiov2",
     "workbench.startupEditor": "none",
@@ -259,5 +258,5 @@
     "workbench.experimental.modernUI": false,
     "workbench.enableExperiments": false,
     "chat.titleBar.signIn.enabled": false,
-    "chat.titleBar.openInAgentsWindow.enabled": false,
+    "chat.titleBar.openInAgentsWindow.enabled": false
 }
