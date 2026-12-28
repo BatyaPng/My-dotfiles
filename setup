@@ -330,6 +330,30 @@ def built(name, digest, binary):
             and binary.is_file() and os.access(binary, os.X_OK))
 
 
+def legacy_waypipe(link, fedora):
+    # The old Fedora install extracted an RPM under ~/.local/opt.
+    legacy = HOME / ".local/opt/waypipe/usr/bin/waypipe"
+    return (fedora and link.is_symlink() and link.parent.resolve() == link.parent
+            and legacy.is_file()
+            and Path(os.path.abspath(link.parent / link.readlink())) == legacy
+            and link.resolve() == legacy)
+
+
+def migrate_waypipe(link, target):
+    STATE.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
+    print("Backup directory", backup)
+    # Mirror both paths so the old relative link also works inside the backup.
+    for path in (link.resolve(), link):
+        saved = backup / path.relative_to(HOME)
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, saved, follow_symlinks=False)
+    with tempfile.TemporaryDirectory(dir=BIN) as stage:
+        replacement = Path(stage) / link.name
+        replacement.symlink_to(target.name)
+        replacement.replace(link)
+
+
 def waypipe(installer, fedora):
     patch = HOME / WAYPIPE_PATCH
     target = BIN / "waypipe-clipboard"
@@ -363,6 +387,8 @@ def waypipe(installer, fedora):
             run("cargo", "test", "--locked", "--release", "--bin", "waypipe", cwd=src)
             if opts.dry_run:
                 print("Install patched Waypipe at", target)
+                if legacy_waypipe(link, fedora):
+                    print("Back up the old Waypipe installation and link", link, "to", target)
                 return
             binary = src / os.environ.get("CARGO_TARGET_DIR", "target") / "release/waypipe"
             run(binary, "--version")
@@ -377,6 +403,8 @@ def waypipe(installer, fedora):
         print("Patched Waypipe already installed.")
     if not link.exists() and not link.is_symlink():
         link.symlink_to(target.name)
+    elif legacy_waypipe(link, fedora):
+        migrate_waypipe(link, target)
     elif link.resolve() != target:
         print("Existing waypipe preserved. Use waypipe --remote-bin waypipe-clipboard ssh HOST.")
 
@@ -676,13 +704,17 @@ def repairs(branch, fedora, plasma, custom_capture, installer):
     if (plasma or (STATE / "waypipe-build").exists()) and (ROOT / WAYPIPE_PATCH).is_file():
         target = BIN / "waypipe-clipboard"
         link = BIN / "waypipe"
+        steps = []
         if not built("waypipe", waypipe_digest(), target):
-            yield "Install build dependencies and build Waypipe with the clipboard fix", partial(
-                waypipe, installer, fedora)
+            steps.append("Install build dependencies and build Waypipe with the clipboard fix")
+        if legacy_waypipe(link, fedora):
+            steps.append(f"Back up the old Waypipe installation and link {link} to {target}")
         elif not link.exists() and not link.is_symlink():
-            yield f"Link {link} to {target}", partial(waypipe, installer, fedora)
-        if (link.exists() or link.is_symlink()) and link.resolve() != target:
+            steps.append(f"Link {link} to {target}")
+        elif link.resolve() != target:
             yield f"Review {link} manually. Setup will preserve the existing file.", None
+        if steps:
+            yield "\n    ".join(steps), partial(waypipe, installer, fedora)
 
     if custom_capture:
         if "spectacle" not in installed or compatible_spectacle():

@@ -409,7 +409,12 @@ setup with this flag skips the build when the source and patch are unchanged.
 The build requires FFmpeg 7.1+ and bindgen 0.70+.
 
 Setup installs `~/.local/bin/waypipe-clipboard` and links `~/.local/bin/waypipe`
-only if that path is free. Ensure the remote SSH shell includes
+to it when the path is free. On Fedora, setup also migrates the old link to
+`~/.local/opt/waypipe/usr/bin/waypipe`. It saves the link and binary under
+`~/.local/state/dotfiles/backup-*` before switching the link. The original
+binary stays in place. Setup leaves other custom links and files alone.
+
+Ensure the remote SSH shell includes
 `~/.local/bin` in PATH. To select the patched binary explicitly, run
 `waypipe --remote-bin waypipe-clipboard ssh -x HOST` locally. To bypass it,
 use `waypipe --remote-bin /usr/bin/waypipe ssh -x HOST` if installed.

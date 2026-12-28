@@ -169,8 +169,8 @@ class SetupTest(unittest.TestCase):
         (self.home / "spectacle-build").write_text("outdated")
         self.assertFalse(ready(binary, digest))
 
-    def test_review_waypipe(self):
-        self.fake_desktop("linuxmint")
+    def installed_waypipe(self, distro):
+        self.fake_desktop(distro)
         ignore = self.repo / ".stow-local-ignore"
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
         patch = self.repo / ".local/share/waypipe/clipboard.patch"
@@ -185,12 +185,67 @@ class SetupTest(unittest.TestCase):
         stamp.parent.mkdir(parents=True)
         digest = runpy.run_path(str(self.repo / "setup"))["waypipe_digest"]
         stamp.write_text(digest())
+        return binary, patch
+
+    def test_review_waypipe(self):
+        binary, patch = self.installed_waypipe("linuxmint")
         result = self.review("y\n")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(binary.with_name("waypipe").resolve(), binary)
         patch.write_bytes(b"two")
         self.assertIn("Waypipe", self.review().stdout)
         self.assertFalse((self.home / "sudo.log").exists())
+
+    def test_migrate_waypipe(self):
+        binary, _ = self.installed_waypipe("fedora")
+        link = binary.with_name("waypipe")
+        legacy = self.home / ".local/opt/waypipe/usr/bin/waypipe"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"old installation")
+        legacy.chmod(0o755)
+        link.symlink_to("../opt/waypipe/usr/bin/waypipe")
+        state = self.home / ".local/state/dotfiles"
+        for args in (("", "--check"), ("n\n",)):
+            self.assertIn("Back up the old Waypipe", self.review(*args).stdout)
+            self.assertEqual(link.resolve(), legacy)
+            self.assertFalse(list(state.glob("backup-*")))
+        result = self.review("y\n")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(link.resolve(), binary)
+        self.assertEqual(legacy.read_bytes(), b"old installation")
+        self.assertEqual(self.review("y\n").returncode, 0)
+        backup, = state.glob("backup-*")
+        saved = backup / ".local/bin/waypipe"
+        self.assertEqual(saved.readlink(), Path("../opt/waypipe/usr/bin/waypipe"))
+        self.assertEqual(saved.resolve(), backup / legacy.relative_to(self.home))
+        self.assertEqual(saved.read_bytes(), legacy.read_bytes())
+        self.assertFalse((self.home / "sudo.log").exists())
+
+    def test_keep_custom_waypipe(self):
+        binary, _ = self.installed_waypipe("fedora")
+        link = binary.with_name("waypipe")
+        link.write_bytes(b"custom")
+        self.assertIn("Review", self.review("y\n").stdout)
+        self.assertEqual(link.read_bytes(), b"custom")
+        link.unlink()
+        link.symlink_to("custom-waypipe")
+        self.assertIn("Review", self.review("y\n").stdout)
+        self.assertEqual(link.readlink(), Path("custom-waypipe"))
+        (link.parent / "custom-waypipe").write_bytes(b"custom")
+        self.assertIn("Review", self.review("y\n").stdout)
+        self.assertEqual(link.readlink(), Path("custom-waypipe"))
+        self.assertFalse(list((self.home / ".local/state/dotfiles").glob("backup-*")))
+
+    def test_keep_mint_waypipe(self):
+        binary, _ = self.installed_waypipe("linuxmint")
+        link = binary.with_name("waypipe")
+        custom = self.home / ".local/opt/waypipe/usr/bin/waypipe"
+        custom.parent.mkdir(parents=True)
+        custom.write_bytes(b"custom")
+        link.symlink_to("../opt/waypipe/usr/bin/waypipe")
+        self.assertIn("Review", self.review("y\n").stdout)
+        self.assertEqual(link.resolve(), custom)
+        self.assertFalse(list((self.home / ".local/state/dotfiles").glob("backup-*")))
 
     def test_plan(self):
         before = set(self.home.iterdir())
