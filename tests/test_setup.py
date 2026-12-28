@@ -151,6 +151,24 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual((self.home / "sudo.log").read_text().strip(), "dnf install -y fzf")
 
+    def test_legacy_spectacle(self):
+        setup = runpy.run_path(str(self.repo / "setup"))
+        ready = setup["spectacle_binary_ready"]
+        ready.__globals__["STATE"] = self.home
+        digest = setup["LEGACY_SPECTACLE_DIGEST"]
+        binary = self.home / "spectacle"
+        binary.write_text("#!/bin/sh\necho spectacle 6.8.4\n")
+        binary.chmod(0o755)
+        self.assertFalse(ready(binary, digest))
+        binary.write_text(binary.read_text() + "# preparedOverlay\n")
+        self.assertTrue(ready(binary, digest))
+        self.assertFalse(ready(binary, "updated"))
+        binary.write_text(binary.read_text().replace("6.8.4", "6.8.3"))
+        self.assertFalse(ready(binary, digest))
+        binary.write_text(binary.read_text().replace("6.8.3", "6.8.4"))
+        (self.home / "spectacle-build").write_text("outdated")
+        self.assertFalse(ready(binary, digest))
+
     def test_review_waypipe(self):
         self.fake_desktop("linuxmint")
         ignore = self.repo / ".stow-local-ignore"
@@ -182,6 +200,7 @@ class SetupTest(unittest.TestCase):
         ignore = self.repo / ".stow-local-ignore"
         ignore.write_text(ignore.read_text().split("# Desktop-specific")[0])
         plan = self.deploy("--dry-run", "--full", "--preview-os", "fedora")
+        self.assertIn("python3-pyqt6", plan)
         self.assertIn("spectacle-warm install", plan)
         self.assertIn("waypipe", plan)
         self.assertIn("kanata.service", plan)
@@ -304,6 +323,9 @@ def setForeignShortcutKeys(action, values):
             "previous activity": keys("Ctrl+F2"), "custom": keys("Ctrl+F3"),
             "_launch": keys("Print"), "FullScreenScreenShot": keys("Meta+Shift+X", "Shift+Print"),
             "RectangularRegionScreenShot": keys("Meta+Shift+S")})
+        reordered = json.loads(state.read_text())
+        reordered["FullScreenScreenShot"].reverse()
+        state.write_text(json.dumps(reordered))
         self.assertEqual(self.review("", "--check").returncode, 0)
 
     def test_preview_cannot_install(self):

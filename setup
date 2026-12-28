@@ -25,7 +25,7 @@ neovim tmux ripgrep fd-find fzf lazygit xclip xprop xorg-x11-xauth
 socat libnotify ddcutil firefox alacritty mpv flatpak bubblewrap""".split()
 
 
-FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig python3-dbus python3-qt6".split()
+FEDORA_PLASMA = "dolphin waypipe wl-clipboard pipewire-utils bluez podman spectacle kf6-kservice kf6-kconfig python3-dbus python3-pyqt6".split()
 MINT_PLASMA = "plasma-desktop waypipe kwin-wayland kde-spectacle pipewire-bin libkf6config-bin libkf6service-bin python3-dbus python3-pyqt6".split()
 MINT = """git stow curl tar xz-utils unzip jq build-essential python3-pil python3-tk
 neovim tmux ripgrep fd-find fzf xclip x11-utils xauth socat libnotify-bin
@@ -338,10 +338,13 @@ def waypipe(installer, fedora):
     sha = WAYPIPE_SHA
     url = "https://mirror.math.princeton.edu/pub/ubuntu/pool/universe/w/waypipe/waypipe_0.11.0.orig.tar.bz2"
     deps = ("rust pkgconf-pkg-config bindgen-cli clang-devel lz4-devel libzstd-devel "
-            "xxhash-devel mesa-libgbm-devel vulkan-headers libavcodec-free-devel libavutil-free-devel"
+            "xxhash-devel mesa-libgbm-devel vulkan-headers"
             if fedora else
             "rustc pkg-config bindgen libclang-dev liblz4-dev libzstd-dev libxxhash-dev "
             "libgbm-dev libvulkan-dev libavcodec-dev libavutil-dev")
+    if fedora:
+        deps += (" ffmpeg-devel" if succeeds("rpm", "-q", "ffmpeg-libs")
+                 else " libavcodec-free-devel libavutil-free-devel")
     if not opts.dry_run:
         if patch.resolve() != ROOT / WAYPIPE_PATCH:
             raise RuntimeError(f"Expected a Stow link at {patch}")
@@ -386,13 +389,30 @@ def spectacle_digest():
     return hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
 
 
+# Only recognize the pre-stamp installer until the build inputs change.
+LEGACY_SPECTACLE_DIGEST = "e2070f6ebf8b7815fc3b51d5a34efec24a589fea13a1f10037bf79036dc40a38"
+
+
+def spectacle_binary_ready(binary, digest):
+    if (STATE / "spectacle-build").exists():
+        return built("spectacle", digest, binary)
+    if digest != LEGACY_SPECTACLE_DIGEST or not binary.is_file() or not os.access(binary, os.X_OK):
+        return False
+    if b"preparedOverlay" not in binary.read_bytes():
+        return False
+    try:
+        return sp.check_output([binary, "--version"], text=True, timeout=5).strip() == "spectacle 6.8.4"
+    except (OSError, sp.SubprocessError, UnicodeError):
+        return False
+
+
 def spectacle_ready(digest):
     binary = HOME / ".local/libexec/spectacle-warm/spectacle"
     unit = Path(".config/systemd/user") / (SPECTACLE_UNIT + ".d")
     source = ROOT / ".local/share/spectacle-warm/service" / unit
     desktop = HOME / ".local/share/applications/org.kde.spectacle.desktop"
     wants = HOME / ".config/systemd/user/plasma-workspace.target.wants" / SPECTACLE_UNIT
-    return (built("spectacle", digest, binary) and wants.is_file()
+    return (spectacle_binary_ready(binary, digest) and wants.is_file()
             and desktop.is_file() and f"Exec={binary}" in desktop.read_text().splitlines()
             and all((HOME / unit / conf).resolve() == source / conf
                     for conf in ("local-build.conf", "keep-ready.conf")))
@@ -535,7 +555,7 @@ def shortcut_changes(accel, targets):
             if wanted:
                 continue
             wanted = [key for key in current if key not in claimed]
-        if current != wanted:
+        if set(current) != set(wanted):
             changes[action] = wanted
     for action, keys in changes.items():
         for key in keys:
@@ -562,7 +582,7 @@ def sync_shortcuts(accel, targets):
             if kept != current:
                 assign(action, kept)
         for action, keys in changes.items():
-            if keys and active_keys(accel, action) != keys:
+            if keys and set(active_keys(accel, action)) != set(keys):
                 assign(action, keys)
         if shortcut_changes(accel, targets):
             raise RuntimeError("Plasma did not accept the configured shortcuts")
